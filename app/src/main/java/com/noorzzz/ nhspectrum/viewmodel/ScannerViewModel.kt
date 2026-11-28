@@ -3,6 +3,7 @@ package com.noorzzz.nhspectrum.viewmodel
 import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.content.ContextCompat
@@ -13,6 +14,10 @@ import com.noorzzz.nhspectrum.data.wardrive.WardriveRecorder
 import com.noorzzz.nhspectrum.data.wardrive.WardriveSessionState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.zip.ZipInputStream
+import com.noorzzz.nhspectrum.hardware.Esp32Image
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +61,12 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     ))
     val terminalLines: StateFlow<List<String>> = _terminalLines.asStateFlow()
     private var scanJob: Job? = null
+    private val _firmwareBusy = MutableStateFlow(false)
+    val firmwareBusy: StateFlow<Boolean> = _firmwareBusy.asStateFlow()
+    private val _firmwareProgress = MutableStateFlow(0)
+    val firmwareProgress: StateFlow<Int> = _firmwareProgress.asStateFlow()
+    private val _firmwareStage = MutableStateFlow("No firmware package selected")
+    val firmwareStage: StateFlow<String> = _firmwareStage.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -135,6 +146,66 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         addTerminalLine("> ESP32 USB link closed")
     }
 
+    fun flashEsp32Package(uri: Uri, eraseEntireFlash: Boolean) {
+        if (_firmwareBusy.value) return
+        if (!esp32.isConnected.value) {
+            addTerminalLine("FLASH ERROR · Connect the ESP32 USB device first.")
+            return
+        }
+        viewModelScope.launch {
+            _firmwareBusy.value = true
+            _firmwareProgress.value = 0
+            _firmwareStage.value = "Reading firmware package"
+            addTerminalLine("> FIRMWARE FLASH REQUESTED")
+            try {
+                val images = withContext(Dispatchers.IO) {
+                    val found = mutableMapOf<String, ByteArray>()
+                    val input = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("Android could not open the selected ZIP file")
+                    ZipInputStream(input).use { zip ->
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (!entry.isDirectory) {
+                                val name = entry.name.substringAfterLast('/').lowercase()
+                                if (name in setOf("bootloader.bin", "partitions.bin", "firmware.bin")) {
+                                    val bytes = zip.readBytes()
+                                    if (bytes.isEmpty() || bytes.size > 4 * 1024 * 1024) {
+                                        throw IllegalArgumentException("Invalid size for $name")
+                                    }
+                                    found[name] = bytes
+                                }
+                            }
+                            zip.closeEntry()
+                        }
+                    }
+                    val required = listOf("bootloader.bin", "partitions.bin", "firmware.bin")
+                    val missing = required.filterNot { found.containsKey(it) }
+                    if (missing.isNotEmpty()) {
+                        throw IllegalArgumentException("Firmware ZIP is incomplete. Missing: ${missing.joinToString()}")
+                    }
+                    listOf(
+                        Esp32Image("bootloader.bin", 0x1000, found.getValue("bootloader.bin")),
+                        Esp32Image("partitions.bin", 0x8000, found.getValue("partitions.bin")),
+                        Esp32Image("firmware.bin", 0x10000, found.getValue("firmware.bin"))
+                    )
+                }
+                _firmwareStage.value = if (eraseEntireFlash) "Full flash erase requested" else "Preparing ESP32 bootloader"
+                esp32.flashFirmware(images, eraseEntireFlash) { stage, progress ->
+                    _firmwareStage.value = stage
+                    _firmwareProgress.value = progress.coerceIn(0, 100)
+                }
+                addTerminalLine("[FLASH] Firmware written · MD5 verification passed")
+                addTerminalLine("[FLASH] ESP32 reboot requested · waiting for HUNTWARE handshake")
+            } catch (e: Exception) {
+                val message = e.message ?: "unknown flash error"
+                _firmwareStage.value = "Failed: $message"
+                addTerminalLine("FLASH ERROR · $message")
+            } finally {
+                _firmwareBusy.value = false
+            }
+        }
+    }
+
     /** Local help/device commands never require a connected board. */
     fun sendCommand(raw: String) {
         val command = raw.trim()
@@ -151,6 +222,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             normalized == "about" -> {
                 addTerminalLine("NHSpectrum · HUNTWARE companion · protocol v1")
                 addTerminalLine("ESP32-WROOM-32 / ESP32-S3 profiles · capability-reported by firmware")
+                addTerminalLine("USB serial · CH340 / CP210x / FTDI · 115200 8-N-1")
             }
             else -> sendFirmwareCommand(normalized)
         }
@@ -186,27 +258,30 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     private fun printHelp() {
         listOf(
-            "HUNTWARE // COMMAND REFERENCE",
-            "LOCAL COMMANDS (work without ESP32):",
-            "  /help              Show this command list",
-            "  clear              Clear terminal output",
-            "  devices            List ESP32-observed access points",
-            "  select <number>    Select an observed device (1-based)",
-            "  inspect <number>   Show details for an observed device",
-            "  about              Show bridge and firmware profile",
-            "FIRMWARE COMMANDS (requires HUNTWARE LINK READY):",
-            "  status             Read firmware and monitor status",
-            "  self-test          Run firmware-side health checks",
-            "  scan start         Start passive Wi-Fi management observation",
-            "  scan stop          Stop passive observation",
-            "  hello              Re-run protocol handshake",
-            "  set channel <1-13> Change passive 2.4 GHz monitor channel",
-            "  lab tests          Run synthetic detector-path tests",
-            "  lab simulate deauth      Simulate a deauth alert (no RF transmission)",
-            "  lab simulate evil-twin   Simulate an SSID/security mismatch",
-            "  lab simulate ble-flood   Simulate a BLE rate alert",
-            "ALIASES: scanap = scan start · stopscan = scan stop",
-            "SAFETY: passive observation + synthetic lab tests; no attack transmission."
+            "SECTION|HUNTWARE // COMMAND REFERENCE",
+            "SECTION|LOCAL COMMANDS · work without ESP32",
+            "CMD|/help|Show this command list",
+            "CMD|clear|Clear terminal output",
+            "CMD|devices|List ESP32-observed access points",
+            "CMD|select <number>|Select an observed device",
+            "CMD|inspect <number>|Show selected device details",
+            "CMD|about|Show bridge and firmware profile",
+            "SECTION|FIRMWARE COMMANDS · requires LINK READY",
+            "CMD|status|Read firmware and monitor status",
+            "CMD|self-test|Run firmware-side health checks",
+            "CMD|scan start|Start passive Wi-Fi management observation",
+            "CMD|scan stop|Stop passive observation",
+            "CMD|hello|Repeat protocol handshake",
+            "CMD|set channel <1-13>|Change passive 2.4 GHz monitor channel",
+            "CMD|lab tests|Run synthetic detector-path tests",
+            "CMD|lab simulate deauth|Simulate deauth alert · no RF transmission",
+            "CMD|lab simulate evil-twin|Simulate SSID/security mismatch",
+            "CMD|lab simulate ble-flood|Simulate BLE rate alert",
+            "SECTION|ALIASES",
+            "CMD|scanap|Alias for scan start",
+            "CMD|stopscan|Alias for scan stop",
+            "SECTION|SAFETY",
+            "CMD|Passive only|No attack transmission · lab events are synthetic"
         ).forEach(::addTerminalLine)
     }
 
