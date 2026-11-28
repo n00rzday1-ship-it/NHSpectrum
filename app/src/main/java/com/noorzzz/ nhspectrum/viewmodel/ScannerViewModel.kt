@@ -149,7 +149,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         addTerminalLine("> ESP32 USB link closed")
     }
 
-    fun flashEsp32Package(uri: Uri) {
+    fun flashEsp32Package(uri: Uri, selectedFlashSizeBytes: Int) {
         if (_firmwareBusy.value) return
         if (!esp32.isConnected.value) {
             addTerminalLine("FLASH ERROR · Connect the ESP32 USB device first.")
@@ -222,13 +222,19 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         Esp32Image("firmware.bin", 0x10000, found.getValue("firmware.bin"))
                     )
                 }
-                val detectedFlashSizeBytes = esp32.flashSizeBytes.value
-                    ?: throw IllegalArgumentException(
-                        "The connected firmware did not report flash capacity. Reconnect and update the HUNTWARE firmware before flashing."
+                require(
+                    selectedFlashSizeBytes in (1 * 1024 * 1024)..(64 * 1024 * 1024) &&
+                        selectedFlashSizeBytes % 4096 == 0
+                ) { "Select a valid ESP32 flash capacity before flashing." }
+                val reportedFlashSize = esp32.flashSizeBytes.value
+                if (reportedFlashSize != null && reportedFlashSize != selectedFlashSizeBytes) {
+                    throw IllegalArgumentException(
+                        "Selected capacity does not match the board-reported flash size. Recheck the module before flashing."
                     )
+                }
                 _firmwareStage.value =
-                    "Preparing ROM flash · ${detectedFlashSizeBytes / (1024 * 1024)} MB detected"
-                esp32.flashFirmware(images, false, detectedFlashSizeBytes) { stage, progress ->
+                    "Preparing ROM flash · ${selectedFlashSizeBytes / (1024 * 1024)} MB capacity"
+                esp32.flashFirmware(images, false, selectedFlashSizeBytes) { stage, progress ->
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }
