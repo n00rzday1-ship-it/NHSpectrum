@@ -14,6 +14,8 @@ import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.hoho.android.usbserial.util.SerialInputOutputManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +32,7 @@ class Esp32Bridge(private val context: Context) {
     private var ioManager: SerialInputOutputManager? = null
     private var ioExecutor: ExecutorService? = null
     private var receiverRegistered = false
+    private var activeDriver: UsbSerialDriver? = null
     private val receiveLine = ByteArrayOutputStream()
     private val receiveLock = Any()
 
@@ -130,6 +133,7 @@ class Esp32Bridge(private val context: Context) {
             selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
             synchronized(receiveLock) { receiveLine.reset() }
             port = selectedPort
+            activeDriver = driver
             val manager = SerialInputOutputManager(selectedPort, object : SerialInputOutputManager.Listener {
                 override fun onNewData(data: ByteArray) = consumeBytes(data)
                 override fun onRunError(e: Exception) {
@@ -212,6 +216,65 @@ class Esp32Bridge(private val context: Context) {
         }
     }
 
+    suspend fun flashFirmware(
+        images: List<Esp32Image>,
+        eraseEntireFlash: Boolean,
+        onProgress: (String, Int) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val selectedPort = port ?: throw IOException("Connect the ESP32 before flashing")
+        if (!_isConnected.value) throw IOException("USB serial connection is not active")
+        if (_isConnecting.value) throw IOException("USB connection is still opening")
+
+        // Stop the text reader so it cannot consume binary SLIP bootloader frames.
+        try { ioManager?.stop() } catch (_: Exception) {}
+        try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
+        ioManager = null
+        ioExecutor = null
+        _isReady.value = false
+        _incoming.tryEmit("FIRMWARE MODE · switching USB serial to ESP32 ROM bootloader")
+
+        var flashError: Exception? = null
+        try {
+            selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            Esp32RomFlasher(selectedPort).flash(images, eraseEntireFlash, onProgress)
+        } catch (e: Exception) {
+            flashError = e
+            throw e
+        } finally {
+            // Recreate the reader even on failure so the app can report bootloader output
+            // or allow a retry without forcing the user to restart NHSpectrum.
+            if (port === selectedPort && _isConnected.value) {
+                startReader(selectedPort)
+                _incoming.tryEmit(
+                    if (flashError == null) "Firmware flash complete · waiting for ESP32 application handshake…"
+                    else "Firmware operation stopped · ${flashError.message ?: "unknown error"}"
+                )
+                if (flashError == null) {
+                    kotlinx.coroutines.delay(900)
+                    send("hello")
+                }
+            }
+        }
+    }
+
+    private fun startReader(selectedPort: UsbSerialPort) {
+        val manager = SerialInputOutputManager(selectedPort, object : SerialInputOutputManager.Listener {
+            override fun onNewData(data: ByteArray) = consumeBytes(data)
+            override fun onRunError(e: Exception) {
+                Log.e(TAG, "Serial I/O error", e)
+                val driver = activeDriver
+                _incoming.tryEmit(
+                    "USB transport error · ${driver?.device?.vendorId?.toString(16) ?: "?"}:" +
+                        "${driver?.device?.productId?.toString(16) ?: "?"} · ${e.message ?: "I/O error"}. " +
+                        "Check OTG power/cable, then reconnect."
+                )
+                disconnect()
+            }
+        })
+        ioManager = manager
+        ioExecutor = Executors.newSingleThreadExecutor().also { it.submit(manager) }
+    }
+
     fun disconnect() {
         _isConnecting.value = false
         _isReady.value = false
@@ -219,6 +282,7 @@ class Esp32Bridge(private val context: Context) {
         try { port?.close() } catch (_: Exception) {}
         ioManager = null
         port = null
+        activeDriver = null
         try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         ioExecutor = null
         _isConnected.value = false
