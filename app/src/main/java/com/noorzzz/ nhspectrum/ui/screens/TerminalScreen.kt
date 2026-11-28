@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,12 +42,12 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     val espConnected by viewModel.espConnected.collectAsState()
     val espConnecting by viewModel.espConnecting.collectAsState()
     val espReady by viewModel.espReady.collectAsState()
+    val espFlashSizeBytes by viewModel.espFlashSizeBytes.collectAsState()
     val flashBusy by viewModel.firmwareBusy.collectAsState()
     val flashProgress by viewModel.firmwareProgress.collectAsState()
     val flashStage by viewModel.firmwareStage.collectAsState()
     var showFirmwareManager by remember { mutableStateOf(false) }
     var selectedPackage by remember { mutableStateOf<Uri?>(null) }
-    var eraseExisting by remember { mutableStateOf(false) }
     val packagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) selectedPackage = uri }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -174,8 +173,21 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             title = { Text("ESP32 FIRMWARE MANAGER", color = Accent, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Target: ESP32-WROOM-32 · CH340 · 4 MB flash layout (verify your module flash size)", color = TextPrimary, fontSize = 12.sp)
+                    Text(
+                        "Target: ESP32-WROOM-32 · CH340 · detected flash: " +
+                            (espFlashSizeBytes?.let { "${it / (1024 * 1024)} MB" } ?: "not reported"),
+                        color = TextPrimary, fontSize = 12.sp
+                    )
                     Text("Select the HUNTWARE firmware ZIP downloaded from NHSpectrum GitHub Actions.", color = TextMuted, fontSize = 11.sp)
+                    Text(
+                        if (espFlashSizeBytes == null) {
+                            "Flash capacity is unavailable. Reconnect the board and update its HUNTWARE firmware before flashing."
+                        } else {
+                            "Standard flash erases only sectors occupied by the selected images. Full-chip erase is disabled to protect data and smaller flash modules."
+                        },
+                        color = if (espFlashSizeBytes == null) ThreatColor else TextMuted,
+                        fontSize = 10.sp
+                    )
                     OutlinedButton(
                         onClick = { packagePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                         enabled = !flashBusy, modifier = Modifier.fillMaxWidth()
@@ -183,13 +195,6 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                     Text(selectedPackage?.lastPathSegment?.substringAfterLast('/') ?: "No package selected",
                         color = if (selectedPackage != null) SuccessColor else TextMuted, fontSize = 10.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = eraseExisting, onCheckedChange = { eraseExisting = it }, enabled = !flashBusy)
-                        Column {
-                            Text("Erase entire 4 MB flash first", color = TextPrimary, fontSize = 11.sp)
-                            Text("Erases 4 MB only · deletes old firmware, NVS and settings. Do not use on an 8/16 MB module.", color = ThreatColor, fontSize = 9.sp)
-                        }
-                    }
                     if (flashBusy) {
                         LinearProgressIndicator(progress = { flashProgress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text("$flashProgress% · $flashStage", color = Accent, fontSize = 10.sp)
@@ -199,8 +204,10 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                 }
             },
             confirmButton = {
-                Button(onClick = { selectedPackage?.let { viewModel.flashEsp32Package(it, eraseExisting) } },
-                    enabled = selectedPackage != null && espConnected && !flashBusy) { Text(if (eraseExisting) "ERASE & FLASH" else "FLASH FIRMWARE") }
+                Button(onClick = { selectedPackage?.let { viewModel.flashEsp32Package(it) } },
+                    enabled = selectedPackage != null && espConnected && espFlashSizeBytes != null && !flashBusy) {
+                    Text("FLASH FIRMWARE")
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showFirmwareManager = false }, enabled = !flashBusy) { Text("CLOSE") }
