@@ -16,7 +16,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.zip.ZipInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipFile
 import com.noorzzz.nhspectrum.hardware.Esp32Image
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -160,28 +162,58 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val images = withContext(Dispatchers.IO) {
                     val found = mutableMapOf<String, ByteArray>()
-                    val input = getApplication<Application>().contentResolver.openInputStream(uri)
-                        ?: throw IllegalArgumentException("Android could not open the selected ZIP file")
-                    ZipInputStream(input).use { zip ->
-                        while (true) {
-                            val entry = zip.nextEntry ?: break
-                            if (!entry.isDirectory) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val archiveFile = File.createTempFile("huntware-firmware-", ".zip", getApplication<Application>().cacheDir)
+                    try {
+                        resolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(archiveFile).use { output ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > 24L * 1024 * 1024) {
+                                        throw IllegalArgumentException("Firmware archive exceeds 24 MB safety limit")
+                                    }
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        } ?: throw IllegalArgumentException("Android could not open the selected ZIP file")
+
+                        // ZipFile reads the central directory. This is more reliable for SAF
+                        // document-provider downloads than streaming entries from ZipInputStream.
+                        ZipFile(archiveFile).use { zip ->
+                            val entries = zip.entries()
+                            while (entries.hasMoreElements()) {
+                                val entry = entries.nextElement()
+                                if (entry.isDirectory) continue
                                 val name = entry.name.substringAfterLast('/').lowercase()
-                                if (name in setOf("bootloader.bin", "partitions.bin", "firmware.bin")) {
-                                    val bytes = zip.readBytes()
-                                    if (bytes.isEmpty() || bytes.size > 4 * 1024 * 1024) {
-                                        throw IllegalArgumentException("Invalid size for $name")
+                                if (name !in setOf("bootloader.bin", "partitions.bin", "firmware.bin")) continue
+                                if (entry.size <= 0L || entry.size > 4L * 1024 * 1024) {
+                                    throw IllegalArgumentException("Invalid size for $name: ${entry.size} bytes")
+                                }
+                                if (found.containsKey(name)) {
+                                    throw IllegalArgumentException("Duplicate firmware entry: $name")
+                                }
+                                zip.getInputStream(entry).use { stream ->
+                                    val bytes = stream.readBytes()
+                                    if (bytes.size.toLong() != entry.size) {
+                                        throw IllegalArgumentException("Incomplete ZIP entry $name: expected ${entry.size}, read ${bytes.size}")
                                     }
                                     found[name] = bytes
                                 }
                             }
-                            zip.closeEntry()
                         }
+                    } finally {
+                        archiveFile.delete()
                     }
                     val required = listOf("bootloader.bin", "partitions.bin", "firmware.bin")
                     val missing = required.filterNot { found.containsKey(it) }
                     if (missing.isNotEmpty()) {
-                        throw IllegalArgumentException("Firmware ZIP is incomplete. Missing: ${missing.joinToString()}")
+                        throw IllegalArgumentException(
+                            "Firmware ZIP is missing: ${missing.joinToString()}. Select the original HUNTWARE-ESP32-WROOM32 ZIP artifact, not an extracted folder or APK."
+                        )
                     }
                     listOf(
                         Esp32Image("bootloader.bin", 0x1000, found.getValue("bootloader.bin")),
