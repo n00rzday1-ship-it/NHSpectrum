@@ -285,14 +285,16 @@ class Esp32Bridge(private val context: Context) {
      * reject that control request even while the serial endpoint remains usable.
      */
     private fun startReader(selectedPort: UsbSerialPort) {
-        selectedPort.setReadQueue(4, READ_BUFFER_BYTES)
+        // CH340 (1a86:7523) on some Android OTG host stacks rejects queued UsbRequest
+        // re-queues. Use the driver's bounded bulkTransfer path for this low-bandwidth
+        // newline-delimited telemetry stream; a timeout with no data returns 0 and is normal.
         readerActive = true
         ioExecutor = Executors.newSingleThreadExecutor().also { executor ->
             executor.submit {
                 val buffer = ByteArray(READ_BUFFER_BYTES)
                 try {
                     while (readerActive && selectedPort.isOpen) {
-                        val count = selectedPort.read(buffer, 0)
+                        val count = selectedPort.read(buffer, 500)
                         if (count > 0) consumeBytes(buffer.copyOf(count))
                     }
                 } catch (e: Exception) {
