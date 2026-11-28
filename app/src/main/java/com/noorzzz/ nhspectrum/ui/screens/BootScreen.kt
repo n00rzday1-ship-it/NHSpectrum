@@ -27,11 +27,11 @@ fun BootScreen(onFinished: () -> Unit) {
         "> MOUNTING RF FRONTEND" to "OK",
         "> WIFI / BLE CALIBRATION" to "OK",
         "> LOADING EVIL TWIN SIGNATURES" to "OK",
-        "> ESP32 MARAUDER BRIDGE" to "WAIT",
+        "> HUNTWARE USB BRIDGE" to "IDLE",
         "> OPS MODULE ONLINE" to "OK",
         "> GNSS ENGINE READY" to "OK",
         "> DEVELOPER  NOORZZZ" to "",
-        "> ALL SYSTEMS ARMED" to "OK"
+        "> NHSPECTRUM CORE" to "OK"
     )
 
     var visibleCount by remember { mutableIntStateOf(0) }
