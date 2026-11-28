@@ -120,7 +120,7 @@ static void IRAM_ATTR onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type)
 static void sendHello() {
   emit("{\"v\":1,\"type\":\"hello_ack\",\"seq\":"+String(++sequenceNo)+
        ",\"uptime_ms\":"+String(uptimeMs())+
-       ",\"firmware\":\"huntware-wroom32-1.0.0\",\"chip\":\"ESP32-WROOM-32\","
+       ",\"firmware\":\"huntware-wroom32-1.0.0\",\"flash_size_bytes\":"+String(ESP.getFlashChipSize())+",\"chip\":\"ESP32-WROOM-32\","
        "\"usb_bridge\":\"CH340-or-compatible-UART\","
        "\"capabilities\":[\"wifi.ap.observe\",\"wifi.management.deauth.observe\","
        "\"wifi.management.disassoc.observe\",\"wifi.channel.fixed\",\"lab.simulation\",\"self_test\"]}");
