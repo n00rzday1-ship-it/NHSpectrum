@@ -100,6 +100,16 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                 )
             }
         }
+        if (espConnected && !espReady) {
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF241C08)).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("ESP32 BOOTING", color = Color(0xFFFFC857), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text("Waiting for HUNTWARE hello_ack · keep USB connected", color = Color(0xFFE8D8AE), fontSize = 9.sp)
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().background(Color(0xFF050807)).padding(12.dp)
