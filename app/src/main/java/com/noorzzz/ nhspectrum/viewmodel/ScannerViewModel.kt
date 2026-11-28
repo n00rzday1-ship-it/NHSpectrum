@@ -280,7 +280,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "self-test", "selftest", "test" -> "self_test"
             "hello" -> "hello"
             "scan start", "monitor start", "scanap", "scan_start_passive" -> "scan_start_passive"
-            "scan stop", "monitor stop", "stopscan", "scan_stop" -> "scan_stop"
+            "scan stop", "monitor stop", "stopscan", "scanstop", "scan_stop" -> "scan_stop"
             "lab tests", "lab run tests" -> "lab_run_tests"
             "lab simulate deauth" -> "lab_simulate_deauth"
             "lab simulate evil-twin" -> "lab_simulate_evil_twin"
@@ -308,7 +308,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "CMD|status|Read firmware and monitor status",
             "CMD|self-test|Run firmware-side health checks",
             "CMD|scan start|Start passive Wi-Fi management observation",
-            "CMD|scan stop|Stop passive observation",
+            "CMD|scan stop / stopscan / scanstop|Stop passive observation",
             "CMD|hello|Repeat protocol handshake",
             "CMD|set channel <1-13>|Change passive 2.4 GHz monitor channel",
             "CMD|lab tests|Run synthetic detector-path tests",
