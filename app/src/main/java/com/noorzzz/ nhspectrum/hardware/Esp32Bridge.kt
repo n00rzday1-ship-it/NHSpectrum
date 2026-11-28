@@ -43,6 +43,8 @@ class Esp32Bridge(private val context: Context) {
     val isConnecting: StateFlow<Boolean> = _isConnecting
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady
+    private val _flashSizeBytes = MutableStateFlow<Int?>(null)
+    val flashSizeBytes: StateFlow<Int?> = _flashSizeBytes
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 128)
     val incoming: SharedFlow<String> = _incoming
 
@@ -182,8 +184,13 @@ class Esp32Bridge(private val context: Context) {
         if (printable.isBlank()) return
         if (printable.startsWith("{")) {
             try {
-                val type = org.json.JSONObject(printable).optString("type")
-                if (type == "hello_ack" && org.json.JSONObject(printable).optInt("v") == 1) {
+                val json = org.json.JSONObject(printable)
+                val type = json.optString("type")
+                if (type == "hello_ack" && json.optInt("v") == 1) {
+                    val reportedFlashBytes = json.optLong("flash_size_bytes", 0L)
+                    _flashSizeBytes.value = reportedFlashBytes
+                        .takeIf { it in (1024L * 1024L)..(64L * 1024L * 1024L) }
+                        ?.toInt()
                     _isReady.value = true
                 }
             } catch (_: Exception) {
@@ -212,6 +219,7 @@ class Esp32Bridge(private val context: Context) {
     suspend fun flashFirmware(
         images: List<Esp32Image>,
         eraseEntireFlash: Boolean,
+        detectedFlashSizeBytes: Int,
         onProgress: (String, Int) -> Unit
     ) = withContext(Dispatchers.IO) {
         val selectedPort = port ?: throw IOException("Connect the ESP32 before flashing")
@@ -234,7 +242,7 @@ class Esp32Bridge(private val context: Context) {
         try {
             flashingPort = openFreshPort(driver)
             port = flashingPort
-            Esp32RomFlasher(flashingPort).flash(images, eraseEntireFlash, onProgress)
+            Esp32RomFlasher(flashingPort, detectedFlashSizeBytes).flash(images, eraseEntireFlash, onProgress)
         } catch (e: Exception) {
             flashError = e
             throw e
@@ -315,6 +323,7 @@ class Esp32Bridge(private val context: Context) {
     fun disconnect() {
         _isConnecting.value = false
         _isReady.value = false
+        _flashSizeBytes.value = null
         readerActive = false
         try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         try { port?.close() } catch (_: Exception) {}
