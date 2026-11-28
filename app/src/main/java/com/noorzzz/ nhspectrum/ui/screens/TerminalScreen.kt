@@ -174,7 +174,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             title = { Text("ESP32 FIRMWARE MANAGER", color = Accent, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Target: ESP32-WROOM-32 · CH340 · 4 MB flash layout", color = TextPrimary, fontSize = 12.sp)
+                    Text("Target: ESP32-WROOM-32 · CH340 · 4 MB flash layout (verify your module flash size)", color = TextPrimary, fontSize = 12.sp)
                     Text("Select the HUNTWARE firmware ZIP downloaded from NHSpectrum GitHub Actions.", color = TextMuted, fontSize = 11.sp)
                     OutlinedButton(
                         onClick = { packagePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
@@ -200,7 +200,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             },
             confirmButton = {
                 Button(onClick = { selectedPackage?.let { viewModel.flashEsp32Package(it, eraseExisting) } },
-                    enabled = selectedPackage != null && espConnected && !flashBusy) { Text("ERASE & FLASH") }
+                    enabled = selectedPackage != null && espConnected && !flashBusy) { Text(if (eraseExisting) "ERASE & FLASH" else "FLASH FIRMWARE") }
             },
             dismissButton = {
                 TextButton(onClick = { showFirmwareManager = false }, enabled = !flashBusy) { Text("CLOSE") }
