@@ -50,6 +50,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val espConnected: StateFlow<Boolean> = _espConnected.asStateFlow()
     val espConnecting: StateFlow<Boolean> = esp32.isConnecting
     val espReady: StateFlow<Boolean> = esp32.isReady
+    val espFlashSizeBytes: StateFlow<Int?> = esp32.flashSizeBytes
 
     private val _espDevices = MutableStateFlow<List<EspObservedDevice>>(emptyList())
     val espDevices: StateFlow<List<EspObservedDevice>> = _espDevices.asStateFlow()
@@ -148,7 +149,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         addTerminalLine("> ESP32 USB link closed")
     }
 
-    fun flashEsp32Package(uri: Uri, eraseEntireFlash: Boolean) {
+    fun flashEsp32Package(uri: Uri) {
         if (_firmwareBusy.value) return
         if (!esp32.isConnected.value) {
             addTerminalLine("FLASH ERROR · Connect the ESP32 USB device first.")
@@ -221,8 +222,13 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         Esp32Image("firmware.bin", 0x10000, found.getValue("firmware.bin"))
                     )
                 }
-                _firmwareStage.value = if (eraseEntireFlash) "Full flash erase requested" else "Preparing ESP32 bootloader"
-                esp32.flashFirmware(images, eraseEntireFlash) { stage, progress ->
+                val detectedFlashSizeBytes = esp32.flashSizeBytes.value
+                    ?: throw IllegalArgumentException(
+                        "The connected firmware did not report flash capacity. Reconnect and update the HUNTWARE firmware before flashing."
+                    )
+                _firmwareStage.value =
+                    "Preparing ROM flash · ${detectedFlashSizeBytes / (1024 * 1024)} MB detected"
+                esp32.flashFirmware(images, false, detectedFlashSizeBytes) { stage, progress ->
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }
