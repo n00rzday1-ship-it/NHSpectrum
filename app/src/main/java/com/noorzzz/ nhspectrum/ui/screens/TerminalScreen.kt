@@ -187,7 +187,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                         Checkbox(checked = eraseExisting, onCheckedChange = { eraseExisting = it }, enabled = !flashBusy)
                         Column {
                             Text("Erase entire 4 MB flash first", color = TextPrimary, fontSize = 11.sp)
-                            Text("Deletes old firmware, NVS and saved settings.", color = ThreatColor, fontSize = 9.sp)
+                            Text("Erases 4 MB only · deletes old firmware, NVS and settings. Do not use on an 8/16 MB module.", color = ThreatColor, fontSize = 9.sp)
                         }
                     }
                     if (flashBusy) {
