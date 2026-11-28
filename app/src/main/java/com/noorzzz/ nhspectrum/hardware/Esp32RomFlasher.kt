@@ -64,12 +64,17 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
 
     private fun enterBootloader() {
         try {
-            // CH340 DTR -> GPIO0 and RTS -> EN; both control lines are active-low.
-            port.setDTR(true)
+            // ESP32 DevKit auto-reset sequence (esptool-compatible):
+            // DTR=false: GPIO0 high; RTS=true: hold EN low; then pull GPIO0 low
+            // while EN is held; release EN; finally release GPIO0. Do NOT assert
+            // DTR and RTS together: the DevKit transistor circuit suppresses that state.
+            port.setDTR(false)
             port.setRTS(true)
-            SystemClock.sleep(120)
+            SystemClock.sleep(100)
+            port.setDTR(true)
+            SystemClock.sleep(50)
             port.setRTS(false)
-            SystemClock.sleep(120)
+            SystemClock.sleep(50)
             port.setDTR(false)
             SystemClock.sleep(400)
         } catch (e: Exception) {
