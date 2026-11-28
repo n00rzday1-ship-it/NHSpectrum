@@ -16,6 +16,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -174,20 +176,43 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Target: ESP32-WROOM-32 · CH340 · detected flash: " +
-                            (espFlashSizeBytes?.let { "${it / (1024 * 1024)} MB" } ?: "not reported"),
+                        "Target: ESP32-WROOM-32 · CH340 · flash: " +
+                            (espFlashSizeBytes?.let { "${it / (1024 * 1024)} MB · device reported" }
+                                ?: "$manualFlashSizeMb MB · manual selection"),
                         color = TextPrimary, fontSize = 12.sp
                     )
-                    Text("Select the HUNTWARE firmware ZIP downloaded from NHSpectrum GitHub Actions.", color = TextMuted, fontSize = 11.sp)
+                    if (espFlashSizeBytes == null) {
+                        Box {
+                            OutlinedButton(onClick = { flashSizeMenuExpanded = true }, enabled = !flashBusy) {
+                                Text("FLASH SIZE · $manualFlashSizeMb MB")
+                            }
+                            DropdownMenu(
+                                expanded = flashSizeMenuExpanded,
+                                onDismissRequest = { flashSizeMenuExpanded = false }
+                            ) {
+                                listOf(2, 4, 8, 16).forEach { sizeMb ->
+                                    DropdownMenuItem(
+                                        text = { Text("$sizeMb MB") },
+                                        onClick = {
+                                            manualFlashSizeMb = sizeMb
+                                            flashSizeMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Older firmware does not report flash capacity. The previous boot log showed 2 MB; verify the module label or boot log before proceeding.",
+                            color = ThreatColor, fontSize = 10.sp
+                        )
+                    } else {
+                        Text("Flash capacity was reported by the connected ESP32 firmware.", color = TextMuted, fontSize = 10.sp)
+                    }
                     Text(
-                        if (espFlashSizeBytes == null) {
-                            "Flash capacity is unavailable. Reconnect the board and update its HUNTWARE firmware before flashing."
-                        } else {
-                            "Standard flash erases only sectors occupied by the selected images. Full-chip erase is disabled to protect data and smaller flash modules."
-                        },
-                        color = if (espFlashSizeBytes == null) ThreatColor else TextMuted,
-                        fontSize = 10.sp
+                        "Standard flashing erases only sectors occupied by the selected images. Full-chip erase is disabled to protect existing data.",
+                        color = TextMuted, fontSize = 10.sp
                     )
+                    Text("Select the HUNTWARE firmware ZIP downloaded from NHSpectrum GitHub Actions.", color = TextMuted, fontSize = 11.sp)
                     OutlinedButton(
                         onClick = { packagePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                         enabled = !flashBusy, modifier = Modifier.fillMaxWidth()
@@ -204,10 +229,15 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                 }
             },
             confirmButton = {
-                Button(onClick = { selectedPackage?.let { viewModel.flashEsp32Package(it) } },
-                    enabled = selectedPackage != null && espConnected && espFlashSizeBytes != null && !flashBusy) {
-                    Text("FLASH FIRMWARE")
-                }
+                Button(
+                    onClick = {
+                        selectedPackage?.let {
+                            val capacity = espFlashSizeBytes ?: (manualFlashSizeMb * 1024 * 1024)
+                            viewModel.flashEsp32Package(it, capacity)
+                        }
+                    },
+                    enabled = selectedPackage != null && espConnected && !flashBusy
+                ) { Text("FLASH FIRMWARE") }
             },
             dismissButton = {
                 TextButton(onClick = { showFirmwareManager = false }, enabled = !flashBusy) { Text("CLOSE") }
