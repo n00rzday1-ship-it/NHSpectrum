@@ -11,7 +11,6 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.hoho.android.usbserial.driver.CommonUsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
@@ -286,9 +285,7 @@ class Esp32Bridge(private val context: Context) {
      * reject that control request even while the serial endpoint remains usable.
      */
     private fun startReader(selectedPort: UsbSerialPort) {
-        val queuedPort = selectedPort as? CommonUsbSerialPort
-            ?: throw IOException("Selected USB serial driver does not support queued reads")
-        queuedPort.setReadQueue(4, READ_BUFFER_BYTES)
+        selectedPort.setReadQueue(4, READ_BUFFER_BYTES)
         readerActive = true
         ioExecutor = Executors.newSingleThreadExecutor().also { executor ->
             executor.submit {
