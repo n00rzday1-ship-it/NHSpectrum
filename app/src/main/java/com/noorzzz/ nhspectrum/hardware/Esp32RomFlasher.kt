@@ -5,12 +5,15 @@ import com.hoho.android.usbserial.driver.UsbSerialPort
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
-import kotlin.math.ceil
 import kotlin.math.min
 
 data class Esp32Image(val name: String, val offset: Int, val bytes: ByteArray)
 
-class Esp32RomFlasher(private val port: UsbSerialPort) {
+/** ESP32 classic ROM UART downloader. */
+class Esp32RomFlasher(
+    private val port: UsbSerialPort,
+    private val flashSizeBytes: Int
+) {
     companion object {
         private const val SLIP_END = 0xC0
         private const val SLIP_ESC = 0xDB
@@ -23,37 +26,34 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
         private const val CMD_SPI_FLASH_MD5 = 0x13
         private const val BLOCK_SIZE = 16 * 1024
         private const val ERASE_SECTOR = 4096
-        private const val ASSUMED_FLASH_SIZE = 4 * 1024 * 1024
+        private const val MAX_SLIP_PACKET = 64 * 1024
     }
 
-    fun flash(images: List<Esp32Image>, eraseEntireFlash: Boolean, progress: (String, Int) -> Unit) {
-        require(images.any { it.offset == 0x1000 && it.name == "bootloader.bin" }) { "Package is missing bootloader.bin" }
-        require(images.any { it.offset == 0x8000 && it.name == "partitions.bin" }) { "Package is missing partitions.bin" }
-        require(images.any { it.offset == 0x10000 && it.name == "firmware.bin" }) { "Package is missing firmware.bin" }
-        images.forEach {
-            require(it.bytes.isNotEmpty()) { "${it.name} is empty" }
-            require(it.offset >= 0 && it.offset + it.bytes.size <= ASSUMED_FLASH_SIZE) { "${it.name} exceeds the supported 4 MB flash layout" }
+    fun flash(
+        images: List<Esp32Image>,
+        eraseEntireFlash: Boolean,
+        progress: (String, Int) -> Unit
+    ) {
+        require(!eraseEntireFlash) {
+            "Full-chip erase is disabled in this ROM-only flasher. Standard flashing erases only image sectors."
         }
+        require(flashSizeBytes >= 1 * 1024 * 1024 && flashSizeBytes % ERASE_SECTOR == 0) {
+            "ESP32 did not report a valid flash size. Reconnect and read device diagnostics before flashing."
+        }
+        validateImages(images)
 
         enterBootloader()
         sync()
-        progress("ESP32 ROM bootloader connected", 2)
-
-        if (eraseEntireFlash) {
-            progress("Erasing 4 MB flash (this also clears NVS/settings)", 3)
-            flashRegion(0, ByteArray(ASSUMED_FLASH_SIZE) { 0xFF.toByte() }, ASSUMED_FLASH_SIZE) { done ->
-                progress("Full erase · ${done / 10}%", 3 + (done * 32 / 100))
-            }
-        }
+        progress("ESP32 ROM bootloader connected · detected flash ${flashSizeBytes / (1024 * 1024)} MB", 3)
 
         val ordered = images.sortedBy { it.offset }
         ordered.forEachIndexed { index, image ->
-            val start = 38 + (index * 19)
+            val start = 8 + (index * 28)
             progress("Writing ${image.name}", start)
-            flashRegion(image.offset, image.bytes, image.bytes.size) { done ->
-                progress("Writing ${image.name} · ${done / 10}%", start + done * 17 / 1000)
+            flashRegion(image.offset, image.bytes) { done ->
+                progress("Writing ${image.name} · ${done / 10}%", start + done * 20 / 1000)
             }
-            progress("Verifying ${image.name} checksum", start + 17)
+            progress("Verifying ${image.name} checksum", start + 21)
             verifyMd5(image)
         }
 
@@ -62,12 +62,42 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
         progress("Firmware written and checksum verified", 100)
     }
 
+    private fun validateImages(images: List<Esp32Image>) {
+        require(images.size == 3) { "Firmware package must contain exactly three images." }
+        val expected = mapOf(
+            "bootloader.bin" to 0x1000,
+            "partitions.bin" to 0x8000,
+            "firmware.bin" to 0x10000
+        )
+        val names = images.map { it.name }
+        require(names.toSet().size == names.size) { "Firmware package contains duplicate image names." }
+        require(names.toSet() == expected.keys) {
+            "Firmware package must contain bootloader.bin, partitions.bin and firmware.bin."
+        }
+
+        images.forEach { image ->
+            require(image.offset == expected[image.name]) {
+                "Invalid flash offset for ${image.name}: expected 0x${expected.getValue(image.name).toString(16)}."
+            }
+            require(image.bytes.isNotEmpty()) { "${image.name} is empty." }
+            val endExclusive = image.offset.toLong() + image.bytes.size.toLong()
+            require(image.offset >= 0 && endExclusive <= flashSizeBytes.toLong()) {
+                "${image.name} ends at 0x${endExclusive.toString(16)}, beyond detected ${flashSizeBytes / (1024 * 1024)} MB flash."
+            }
+        }
+
+        val ordered = images.sortedBy { it.offset }
+        ordered.zipWithNext().forEach { (left, right) ->
+            val leftEnd = left.offset.toLong() + left.bytes.size.toLong()
+            require(leftEnd <= right.offset.toLong()) {
+                "Firmware images overlap: ${left.name} and ${right.name}."
+            }
+        }
+    }
+
     private fun enterBootloader() {
         try {
-            // ESP32 DevKit auto-reset sequence (esptool-compatible):
-            // DTR=false: GPIO0 high; RTS=true: hold EN low; then pull GPIO0 low
-            // while EN is held; release EN; finally release GPIO0. Do NOT assert
-            // DTR and RTS together: the DevKit transistor circuit suppresses that state.
+            // ESP32 DevKit auto-reset sequence used by esptool-compatible UART bridges.
             port.setDTR(false)
             port.setRTS(true)
             SystemClock.sleep(100)
@@ -78,7 +108,10 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
             port.setDTR(false)
             SystemClock.sleep(400)
         } catch (e: Exception) {
-            throw IOException("Could not toggle CH340 DTR/RTS for bootloader mode. Hold BOOT, tap EN, then retry.", e)
+            throw IOException(
+                "Could not toggle CH340 DTR/RTS for bootloader mode. Hold BOOT, tap EN, then retry.",
+                e
+            )
         }
     }
 
@@ -97,11 +130,11 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
         throw IOException("ESP32 ROM sync failed. Check BOOT/EN buttons, OTG cable and CH340 power.", last)
     }
 
-    private fun flashRegion(offset: Int, data: ByteArray, eraseLength: Int, onProgress: (Int) -> Unit) {
-        val eraseSize = align(eraseLength, ERASE_SECTOR)
-        val blocks = ceil(data.size.toDouble() / BLOCK_SIZE).toInt()
+    private fun flashRegion(offset: Int, data: ByteArray, onProgress: (Int) -> Unit) {
+        val eraseSize = align(data.size, ERASE_SECTOR)
+        val blocks = (data.size + BLOCK_SIZE - 1) / BLOCK_SIZE
         val begin = intLe(eraseSize) + intLe(blocks) + intLe(BLOCK_SIZE) + intLe(offset)
-        command(CMD_FLASH_BEGIN, begin, 0, 12000)
+        command(CMD_FLASH_BEGIN, begin, 0, 20_000)
 
         var position = 0
         for (sequence in 0 until blocks) {
@@ -109,7 +142,7 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
             val count = min(BLOCK_SIZE, data.size - position)
             data.copyInto(chunk, 0, position, position + count)
             val payload = intLe(BLOCK_SIZE) + intLe(sequence) + intLe(0) + intLe(0) + chunk
-            command(CMD_FLASH_DATA, payload, checksum(chunk), 15000)
+            command(CMD_FLASH_DATA, payload, checksum(chunk), 20_000)
             position += count
             onProgress(((sequence + 1) * 1000 / blocks).coerceIn(0, 1000))
         }
@@ -117,33 +150,50 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
 
     private fun verifyMd5(image: Esp32Image) {
         val request = intLe(image.offset) + intLe(image.bytes.size) + intLe(0) + intLe(0)
-        val response = command(CMD_SPI_FLASH_MD5, request, 0, 12000)
-        val actual = response.take(32).toByteArray().toString(Charsets.US_ASCII).lowercase()
+        val response = command(CMD_SPI_FLASH_MD5, request, 0, 15_000)
+        // ESP32 ROM (not the downloaded stub) returns 32 ASCII hex characters.
+        val actual = response.toString(Charsets.US_ASCII).lowercase()
         val expected = MessageDigest.getInstance("MD5").digest(image.bytes)
             .joinToString("") { "%02x".format(it) }
-        if (actual != expected) throw IOException("Checksum mismatch for ${image.name}: expected $expected, got $actual")
+        if (actual.length != 32 || actual != expected) {
+            throw IOException("Checksum mismatch for ${image.name}: expected $expected, got $actual")
+        }
     }
 
     private fun command(opcode: Int, payload: ByteArray, checksum: Int, timeoutMs: Int): ByteArray {
-        val header = byteArrayOf(0, opcode.toByte(), payload.size.toByte(), (payload.size ushr 8).toByte()) +
-            intLe(checksum)
-        port.write(slipEncode(header + payload), 12000)
-        val packet = readSlipPacket(timeoutMs)
-        if (packet.size < 8) throw IOException("Short ESP32 bootloader response")
-        if ((packet[0].toInt() and 0xFF) != 1 || (packet[1].toInt() and 0xFF) != opcode) {
-            throw IOException("Unexpected ESP32 response for command 0x${opcode.toString(16)}")
+        val header = byteArrayOf(
+            0, opcode.toByte(), payload.size.toByte(), (payload.size ushr 8).toByte()
+        ) + intLe(checksum)
+        port.write(slipEncode(header + payload), 12_000)
+
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var packet: ByteArray? = null
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()
+            val candidate = readSlipPacket(remaining)
+            if (candidate.size < 8) continue
+            if ((candidate[0].toInt() and 0xFF) != 1) continue
+            if ((candidate[1].toInt() and 0xFF) != opcode) continue
+            packet = candidate
+            break
         }
-        val declared = (packet[2].toInt() and 0xFF) or ((packet[3].toInt() and 0xFF) shl 8)
-        if (packet.size != 8 + declared) throw IOException("Malformed ESP32 response length")
-        val body = packet.copyOfRange(8, packet.size)
-        if (body.size >= 2) {
-            val status = body.takeLast(2)
-            if (status[0].toInt() != 0 || status[1].toInt() != 0) {
-                throw IOException("ESP32 ROM command 0x${opcode.toString(16)} rejected (status ${status[0].toInt() and 255}, ${status[1].toInt() and 255})")
-            }
-            return body.copyOfRange(0, body.size - 2)
+        val response = packet ?: throw IOException(
+            "Timed out waiting for ESP32 ROM response to command 0x${opcode.toString(16)}"
+        )
+
+        val declared = (response[2].toInt() and 0xFF) or ((response[3].toInt() and 0xFF) shl 8)
+        if (response.size != 8 + declared) throw IOException("Malformed ESP32 response length")
+        val body = response.copyOfRange(8, response.size)
+        if (body.size < 2) throw IOException("ESP32 ROM response omitted status bytes")
+        val statusOffset = body.size - 2
+        val status0 = body[statusOffset].toInt() and 0xFF
+        val status1 = body[statusOffset + 1].toInt() and 0xFF
+        if (status0 != 0) {
+            throw IOException(
+                "ESP32 ROM command 0x${opcode.toString(16)} rejected (status $status0, $status1)"
+            )
         }
-        return body
+        return body.copyOfRange(0, statusOffset)
     }
 
     private fun readSlipPacket(timeoutMs: Int): ByteArray {
@@ -164,18 +214,26 @@ class Esp32RomFlasher(private val port: UsbSerialPort) {
                     output.reset()
                 } else if (started) {
                     if (escaped) {
-                        output.write(when (value) {
-                            SLIP_ESC_END -> SLIP_END
-                            SLIP_ESC_ESC -> SLIP_ESC
-                            else -> throw IOException("Invalid SLIP escape in ESP32 response")
-                        })
+                        output.write(
+                            when (value) {
+                                SLIP_ESC_END -> SLIP_END
+                                SLIP_ESC_ESC -> SLIP_ESC
+                                else -> throw IOException("Invalid SLIP escape in ESP32 response")
+                            }
+                        )
                         escaped = false
-                    } else if (value == SLIP_ESC) escaped = true
-                    else output.write(value)
+                    } else if (value == SLIP_ESC) {
+                        escaped = true
+                    } else {
+                        output.write(value)
+                    }
+                    if (output.size() > MAX_SLIP_PACKET) {
+                        throw IOException("ESP32 ROM response exceeded the packet safety limit")
+                    }
                 }
             }
         }
-        throw IOException("Timed out waiting for ESP32 ROM response")
+        throw IOException("Timed out waiting for ESP32 ROM packet")
     }
 
     private fun slipEncode(data: ByteArray): ByteArray {
