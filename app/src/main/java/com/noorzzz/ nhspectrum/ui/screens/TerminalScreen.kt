@@ -50,6 +50,8 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     val flashStage by viewModel.firmwareStage.collectAsState()
     var showFirmwareManager by remember { mutableStateOf(false) }
     var selectedPackage by remember { mutableStateOf<Uri?>(null) }
+    var manualFlashSizeMb by remember { mutableIntStateOf(2) }
+    var flashSizeMenuExpanded by remember { mutableStateOf(false) }
     val packagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) selectedPackage = uri }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
