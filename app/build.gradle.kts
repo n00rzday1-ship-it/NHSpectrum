@@ -56,7 +56,7 @@ dependencies {
     // Restore the original, keyless OpenStreetMap raster map engine for a stable baseline.
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("androidx.preference:preference-ktx:1.2.1")
-    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
+    implementation("com.github.mik3y:usb-serial-for-android:3.10.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
