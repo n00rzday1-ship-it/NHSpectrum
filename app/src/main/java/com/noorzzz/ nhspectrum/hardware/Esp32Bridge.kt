@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
@@ -13,7 +14,6 @@ import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
-import com.hoho.android.usbserial.util.SerialInputOutputManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,7 +29,8 @@ import java.util.concurrent.Executors
 class Esp32Bridge(private val context: Context) {
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private var port: UsbSerialPort? = null
-    private var ioManager: SerialInputOutputManager? = null
+    private var readerActive = false
+    private var usbConnection: UsbDeviceConnection? = null
     private var ioExecutor: ExecutorService? = null
     private var receiverRegistered = false
     private var activeDriver: UsbSerialDriver? = null
@@ -133,17 +134,9 @@ class Esp32Bridge(private val context: Context) {
             selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
             synchronized(receiveLock) { receiveLine.reset() }
             port = selectedPort
+            usbConnection = connection
             activeDriver = driver
-            val manager = SerialInputOutputManager(selectedPort, object : SerialInputOutputManager.Listener {
-                override fun onNewData(data: ByteArray) = consumeBytes(data)
-                override fun onRunError(e: Exception) {
-                    Log.e(TAG, "Serial I/O error", e)
-                    _incoming.tryEmit("USB serial connection lost: ${e.message ?: "I/O error"}")
-                    disconnect()
-                }
-            })
-            ioManager = manager
-            ioExecutor = Executors.newSingleThreadExecutor().also { it.submit(manager) }
+            startReader(selectedPort)
             _isConnected.value = true
             _isConnecting.value = false
             _isReady.value = false
@@ -225,63 +218,107 @@ class Esp32Bridge(private val context: Context) {
         if (!_isConnected.value) throw IOException("USB serial connection is not active")
         if (_isConnecting.value) throw IOException("USB connection is still opening")
 
-        // Stop the text reader so it cannot consume binary SLIP bootloader frames.
-        try { ioManager?.stop() } catch (_: Exception) {}
-        try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
-        ioManager = null
-        ioExecutor = null
+        val driver = activeDriver ?: throw IOException("USB serial driver is unavailable")
         _isReady.value = false
-        _incoming.tryEmit("FIRMWARE MODE · switching USB serial to ESP32 ROM bootloader")
+        _incoming.tryEmit("FIRMWARE MODE · stopping telemetry reader and entering ROM bootloader")
+
+        readerActive = false
+        try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
+        ioExecutor = null
+        try { selectedPort.close() } catch (_: Exception) {}
+        usbConnection = null
+        port = null
 
         var flashError: Exception? = null
+        var flashingPort: UsbSerialPort? = null
         try {
-            selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-            Esp32RomFlasher(selectedPort).flash(images, eraseEntireFlash, onProgress)
+            flashingPort = openFreshPort(driver)
+            port = flashingPort
+            Esp32RomFlasher(flashingPort).flash(images, eraseEntireFlash, onProgress)
         } catch (e: Exception) {
             flashError = e
             throw e
         } finally {
-            // Recreate the reader even on failure so the app can report bootloader output
-            // or allow a retry without forcing the user to restart NHSpectrum.
-            if (port === selectedPort && _isConnected.value) {
-                startReader(selectedPort)
-                _incoming.tryEmit(
-                    if (flashError == null) "Firmware flash complete · waiting for ESP32 application handshake…"
-                    else "Firmware operation stopped · ${flashError.message ?: "unknown error"}"
-                )
-                if (flashError == null) {
-                    kotlinx.coroutines.delay(900)
-                    send("hello")
+            try { flashingPort?.close() } catch (_: Exception) {}
+            port = null
+            usbConnection = null
+            if (_isConnected.value) {
+                try {
+                    val normalPort = openFreshPort(driver)
+                    port = normalPort
+                    startReader(normalPort)
+                    _incoming.tryEmit(
+                        if (flashError == null) "Firmware flash complete · waiting for ESP32 application handshake…"
+                        else "Firmware operation stopped · ${flashError.message ?: "unknown error"}"
+                    )
+                    if (flashError == null) {
+                        kotlinx.coroutines.delay(900)
+                        send("hello")
+                    }
+                } catch (reopenError: Exception) {
+                    _incoming.tryEmit("USB reconnect after flashing failed: ${reopenError.message ?: "I/O error"}. Tap CONNECT to retry.")
+                    disconnect()
                 }
             }
         }
     }
 
+    private fun openFreshPort(driver: UsbSerialDriver): UsbSerialPort {
+        val connection = usbManager.openDevice(driver.device)
+            ?: throw IOException("Android could not reopen the CH340 USB device")
+        val selectedPort = driver.ports.firstOrNull()
+            ?: throw IOException("USB serial driver exposes no ports")
+        try {
+            selectedPort.open(connection)
+            selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            usbConnection = connection
+            return selectedPort
+        } catch (e: Exception) {
+            try { selectedPort.close() } catch (_: Exception) { connection.close() }
+            throw e
+        }
+    }
+
+    /**
+     * Use the driver's queued USBRequest reader. The library's timed bulkTransfer
+     * reader probes USB GET_STATUS after idle timeouts; several Android/CH340 hosts
+     * reject that control request even while the serial endpoint remains usable.
+     */
     private fun startReader(selectedPort: UsbSerialPort) {
-        val manager = SerialInputOutputManager(selectedPort, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) = consumeBytes(data)
-            override fun onRunError(e: Exception) {
-                Log.e(TAG, "Serial I/O error", e)
-                val driver = activeDriver
-                _incoming.tryEmit(
-                    "USB transport error · ${driver?.device?.vendorId?.toString(16) ?: "?"}:" +
-                        "${driver?.device?.productId?.toString(16) ?: "?"} · ${e.message ?: "I/O error"}. " +
-                        "Check OTG power/cable, then reconnect."
-                )
-                disconnect()
+        selectedPort.setReadQueue(4, READ_BUFFER_BYTES)
+        readerActive = true
+        ioExecutor = Executors.newSingleThreadExecutor().also { executor ->
+            executor.submit {
+                val buffer = ByteArray(READ_BUFFER_BYTES)
+                try {
+                    while (readerActive && selectedPort.isOpen) {
+                        val count = selectedPort.read(buffer, 0)
+                        if (count > 0) consumeBytes(buffer.copyOf(count))
+                    }
+                } catch (e: Exception) {
+                    if (readerActive) {
+                        Log.e(TAG, "Queued USB serial reader failed", e)
+                        _incoming.tryEmit(
+                            "USB transport stopped · ${activeDriver?.device?.vendorId?.toString(16) ?: "?"}:" +
+                                "${activeDriver?.device?.productId?.toString(16) ?: "?"} · ${e.message ?: "I/O error"}. " +
+                                "Check OTG cable/power and reconnect."
+                        )
+                        disconnect()
+                    }
+                }
             }
-        })
-        ioManager = manager
-        ioExecutor = Executors.newSingleThreadExecutor().also { it.submit(manager) }
+        }
     }
 
     fun disconnect() {
         _isConnecting.value = false
         _isReady.value = false
-        try { ioManager?.stop() } catch (_: Exception) {}
+        readerActive = false
+        try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         try { port?.close() } catch (_: Exception) {}
-        ioManager = null
+        try { usbConnection?.close() } catch (_: Exception) {}
         port = null
+        usbConnection = null
         activeDriver = null
         try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         ioExecutor = null
@@ -300,5 +337,6 @@ class Esp32Bridge(private val context: Context) {
     companion object {
         private const val TAG = "Esp32Bridge"
         private const val MAX_LINE_BYTES = 4096
+        private const val READ_BUFFER_BYTES = 4096
     }
 }
