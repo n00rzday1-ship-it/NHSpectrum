@@ -1,0 +1,59 @@
+name: Android UI and route checks
+on:
+  push:
+    paths:
+      - 'app/**'
+      - '.github/workflows/emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Start a clean Android emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-$API;google_apis;x86_64"
+          "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
+          echo no | "$sdk/avdmanager" create avd -n field -k "$image" --device pixel_4
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -avd field -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
+          adb start-server
+      - name: Test the application
+        run: |
+          ./gradlew assembleDebug assembleDebugAndroidTest
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          ./gradlew connectedDebugAndroidTest
+      - name: Collect emulator diagnostics
+        if: always()
+        run: |
+          tail -n 30 emulator.log || true
+          adb logcat -d -s AndroidRuntime:E TestRunner:E | tail -n 120 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Emulator-API-${{ matrix.api }}-${{ github.run_number }}
+          path: app/build/reports/androidTests/connected/
+          if-no-files-found: ignore

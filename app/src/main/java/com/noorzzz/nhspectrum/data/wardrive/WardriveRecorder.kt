@@ -67,8 +67,8 @@ internal object WardriveRouteFilter {
     }
 }
 
-class WardriveRecorder(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("nhspectrum_wardrive", Context.MODE_PRIVATE)
+class WardriveRecorder(context: Context, storeName: String = "nhspectrum_wardrive") {
+    private val prefs = context.applicationContext.getSharedPreferences(storeName, Context.MODE_PRIVATE)
     private val lock = Any()
     private val _state = MutableStateFlow(load())
     val state: StateFlow<WardriveSessionState> = _state.asStateFlow()
