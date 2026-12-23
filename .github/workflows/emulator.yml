@@ -39,7 +39,16 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           image="system-images;android-$API;google_apis;x86_64"
           "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "platform-tools" "$image"
-          echo no | "$sdk/avdmanager" create avd -n field -k "$image" --device pixel_4
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/nhspectrum-avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/field.avd"
+          echo no | "$sdk/avdmanager" create avd --force -n field -k "$image" --device pixel_4 -p "$avd"
+          test -s "$avd/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/field.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$ANDROID_AVD_HOME/field.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x field
           sudo chown "$USER" /dev/kvm
       - name: Confirm boot and run the application tests
         run: |
