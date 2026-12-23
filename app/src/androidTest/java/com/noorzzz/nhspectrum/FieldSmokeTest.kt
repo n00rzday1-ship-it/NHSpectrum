@@ -1,0 +1,89 @@
+package com.noorzzz.nhspectrum
+
+import android.content.Context
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import com.noorzzz.nhspectrum.data.wardrive.RadioCounts
+import com.noorzzz.nhspectrum.data.wardrive.WardriveRecorder
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+/** Runs on a clean, English, permission-free emulator. Never requires a live transmitter. */
+class FieldSmokeTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun overview() {
+        ui.waitUntil(timeoutMillis = 15000) {
+            ui.onAllNodesWithText("Start scan").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Start scan").assertIsDisplayed()
+        ui.onNodeWithText("Signal strength by age").assertExists()
+    }
+
+    private fun tab(title: String) {
+        ui.onNode(hasText(title) and hasClickAction()).performClick()
+        ui.waitForIdle()
+    }
+
+    @Test fun coldLaunchNavigationAndRecreation() {
+        overview()
+        tab("SCAN")
+        ui.onNodeWithText("Channels").performScrollTo().performClick()
+        ui.onNodeWithText("Channel history").assertExists()
+        ui.onNodeWithText("Export all bands · CSV").assertIsNotEnabled()
+        tab("Hardware")
+        ui.onNodeWithText("USB host").assertExists()
+        ui.onNodeWithText("Console and firmware").performScrollTo().performClick()
+        ui.onNodeWithText("Firmware").performClick()
+        ui.onNodeWithText("Review update").assertIsNotEnabled()
+        ui.onNodeWithText("Close").performClick()
+        tab("More")
+        ui.onNodeWithText("Field guide").performScrollTo().performClick()
+        ui.onNodeWithText("Scan status").performClick()
+        ui.onNodeWithText("Phone scans are paused", substring = true).assertExists()
+        tab("Overview")
+        ui.activityRule.scenario.recreate()
+        overview()
+    }
+
+    @Test fun offlineMapWithNoLocationDoesNotRecord() {
+        overview()
+        tab("More")
+        ui.onNodeWithText("SETTINGS").performScrollTo().performClick()
+        ui.onNodeWithText("Use cached map tiles only").performScrollTo().performClick().assertIsOn()
+        tab("MAP")
+        ui.onNodeWithText("Allow location").assertExists()
+        ui.onNodeWithText("Record phone route").assertIsNotEnabled()
+        ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        ui.onNodeWithText("Offline · cached tiles only").assertExists()
+        tab("Overview")
+    }
+
+    @Test fun routeExportHasValidGeometryAndNoDeviceIdentifiers() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val recorder = WardriveRecorder(context, "test_receiver_route")
+        try {
+            recorder.start()
+            recorder.updateFix(1.0, 2.0, 4f, 1000L, counts = RadioCounts(3, 1, 0))
+            assertFalse(recorder.clearSession())
+            val point = JSONObject(recorder.exportGeoJson()).getJSONArray("features")
+            assertEquals(1, point.length())
+            assertEquals("Point", point.getJSONObject(0).getJSONObject("geometry").getString("type"))
+            recorder.updateFix(1.0001, 2.0, 4f, 3000L)
+            recorder.updateFix(1.0002, 2.0, 40f, 5000L)
+            recorder.stop()
+            val features = JSONObject(recorder.exportGeoJson()).getJSONArray("features")
+            assertEquals(2, features.length())
+            val props = features.getJSONObject(0).getJSONObject("properties")
+            assertEquals(setOf("kind","accuracy_m","timestamp_ms","wifi_count","ble_count","cell_count"), props.keys().asSequence().toSet())
+            assertEquals("LineString", features.getJSONObject(1).getJSONObject("geometry").getString("type"))
+            assertTrue(recorder.clearSession())
+            assertEquals(0, JSONObject(recorder.exportGeoJson()).getJSONArray("features").length())
+        } finally { recorder.close() }
+    }
+}

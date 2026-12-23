@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <usb-device class="255" subclass="255" protocol="255" />
+    <!-- ESP32-S3 native USB Serial/JTAG (Espressif VID 0x303A). -->
+    <usb-device vendor-id="12346" />
+    <!-- Common external USB-UART bridges used on ESP32 development boards. -->
+    <usb-device vendor-id="4292" />
+    <usb-device vendor-id="6790" />
+    <usb-device vendor-id="1027" />
 </resources>

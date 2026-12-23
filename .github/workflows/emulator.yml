@@ -1,0 +1,88 @@
+name: Android UI and route checks
+on:
+  push:
+    paths:
+      - 'app/**'
+      - '.github/workflows/emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install emulator and create clean virtual device
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libx11-6 libxcomposite1 libxtst6 libxi6 libxkbcommon0 libxrandr2 libnss3 libxdamage1 libgbm1 libasound2t64
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image="system-images;android-$API;google_apis;x86_64"
+          "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "platform-tools" "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/nhspectrum-avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/field.avd"
+          echo no | "$sdk/avdmanager" create avd --force -n field -k "$image" --device pixel_4 -p "$avd"
+          test -s "$avd/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/field.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "$API" > "$ANDROID_AVD_HOME/field.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x field
+          sudo chown "$USER" /dev/kvm
+      - name: Confirm boot and run the application tests
+        run: |
+          set -eu
+          adb start-server
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -version
+          "$emulator" -list-avds
+          "$emulator" -avd field -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu software -camera-back none -memory 2048 -cores 2 > emulator.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 80); do
+            if ! kill -0 "$pid"; then tail -n 80 emulator.log && exit 1; fi
+            if timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then
+              break
+            fi
+            sleep 3
+          done
+          adb devices
+          timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          ./gradlew connectedDebugAndroidTest --max-workers 2 || {
+            timeout 15 adb logcat -d -s AndroidRuntime:E TestRunner:E | tail -n 120 || true
+            exit 1
+          }
+      - name: Collect emulator diagnostics
+        if: always()
+        run: tail -n 50 emulator.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Emulator-API-${{ matrix.api }}-${{ github.run_number }}
+          path: app/build/reports/androidTests/connected/
+          if-no-files-found: ignore

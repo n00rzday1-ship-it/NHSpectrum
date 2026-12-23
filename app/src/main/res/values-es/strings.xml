@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NHSpectrum</string>
+    <string name="nav_radar">RADAR</string>
+    <string name="nav_scan">ESCANEAR</string>
+    <string name="nav_map">MAPA</string>
+    <string name="nav_sats">SATÉLITES</string>
+    <string name="nav_ops">OPS</string>
+    <string name="nav_term">TERM</string>
+    <string name="nav_settings">AJUSTES</string>
+    <string name="settings_title">AJUSTES</string>
+    <string name="settings_intro">Personaliza la interfaz de campo y gestiona la privacidad.</string>
+    <string name="settings_language">IDIOMA</string>
+    <string name="settings_app_language">Idioma de la aplicación</string>
+    <string name="settings_accent">COLOR DE ACENTO</string>
+    <string name="settings_accent_desc">Elige uno de los seis colores de acento.</string>
+    <string name="settings_locator">LOCALIZADOR</string>
+    <string name="settings_locator_sound">Aviso sonoro de proximidad</string>
+    <string name="settings_privacy">PRIVACIDAD Y SEGURIDAD</string>
+    <string name="settings_disclaimer">Aviso legal y de seguridad</string>
+    <string name="settings_about">ACERCA DE</string>
+    <string name="settings_developer">Desarrollador</string>
+    <string name="settings_platform">Compatibilidad de plataforma</string>
+    <string name="settings_about_app">Acerca de NHSpectrum</string>
+    <string name="settings_disclaimer_title">Aviso legal y de seguridad</string>
+    <string name="settings_disclaimer_confirm">ENTENDIDO</string>
+    <string name="close">CERRAR</string>
+    <string name="settings_language_help">La selección cambia el idioma de la aplicación. Los datos técnicos de radio mantienen su notación estándar.</string>
+    <string name="settings_locator_on">ACTIVADO</string>
+    <string name="settings_locator_muted">SILENCIADO</string>
+    <string name="settings_locator_help">Controla las señales sonoras de proximidad al localizar una observación seleccionada.</string>
+    <string name="settings_privacy_help">Los identificadores inalámbricos y las rutas de ubicación pueden ser datos sensibles. Protege las exportaciones y escanea solo con autorización.</string>
+    <string name="settings_application">Aplicación</string>
+    <string name="settings_about_text">Desarrollado por Noorzzz. NHSpectrum es una herramienta móvil de observación de RF y wardriving. Las funciones dependen del dispositivo Android, los permisos y el hardware conectado.</string>
+    <string name="settings_footer">NHSpectrum · Análisis inalámbrico responsable</string>
+    <string name="settings_view">VER</string>
+    <string name="settings_disclaimer_text">NHSpectrum está destinado únicamente al inventario legal de redes, la observación de RF, el diagnóstico y el trabajo de seguridad autorizado. Analiza solo redes y dispositivos propios o para los que tengas permiso. No utilices la aplicación para interrumpir comunicaciones, interceptar contenido privado, acceder a redes sin autorización ni rastrear personas o dispositivos sin una base legal y el consentimiento adecuado.
+
+Los identificadores inalámbricos y los registros de ubicación pueden ser datos personales sensibles. Guarda y comparte las exportaciones con cuidado.
+
+La detección es de mejor esfuerzo: los permisos de Android, el hardware, el firmware, las condiciones de radiofrecuencia y las restricciones del fabricante afectan a lo que se puede observar. La ausencia de campos no demuestra que un dispositivo o señal no exista. Las estimaciones GPS y de intensidad de señal no son necesariamente exactas.</string>
+</resources>

@@ -1,0 +1,17 @@
+# Runtime capabilities
+
+Read this table as an implementation inventory. Field validation is tracked in the [engineering review](FIELD_REVIEW.md). Device availability, permission, driver match and a successful measurement are distinct states.
+
+| Source | In this branch | Limits |
+| --- | --- | --- |
+| Android Wi-Fi | Advertised security, RSSI, primary frequency, band, channel and width when reported | Throttled by Android. Unknown security stays unknown. Channel history does not measure continuous RF power. |
+| Android BLE | Recent advertisements, RSSI, advertised power, service UUIDs and company identifiers | No arbitrary packet capture. An identifier does not verify a device model. Raw manufacturer payloads are omitted. |
+| Remote ID hints | BLE frame category and RSSI | Unverified subset of BLE. No aircraft or operator position, aircraft count or identity claim. |
+| Modem | Validated LTE and NR observations, Android-reported RSRP and optional RSRQ, band and channel | Disabled initially. A missing or partial modem response is inconclusive. No tower positions. |
+| GNSS | Phone fix, route and satellite status when supplied | Receiver accuracy is an estimate. No imagery or external correction source. |
+| ESP32-WROOM-32 | V1 serial profile, diagnostics, status and guarded firmware update path | Reported 2 MiB or 4 MiB only for updates. Requires physical test. |
+| ESP32-S3 | Recognized companion profile and console | Separate legacy sketch. No Android flashing. No BLE or calibrated spectrum support claimed. |
+| Other USB | Device inventory, USB permission and serial driver status | TP-Link, Alfa and other adapter branding never implies driver support. No USB Wi-Fi or SDR data driver is included. |
+| Local guide | Built-in explanations and optional local LiteRT-LM inference | Requires a compatible user-supplied model for AI. No background inference service or network fallback. |
+
+The dashboard and route summaries use Android observations. USB telemetry stays in Hardware and Console. Device uptime does not establish an absolute time or align observations to the phone's GPS clock. Firmware simulations never enter the phone measurement history.

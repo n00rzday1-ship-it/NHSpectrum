@@ -1,0 +1,201 @@
+package com.noorzzz.nhspectrum.ui.screens
+
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import com.noorzzz.nhspectrum.data.models.*
+import com.noorzzz.nhspectrum.ui.theme.*
+import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
+
+private data class Detail(val title: String, val category: String, val fields: List<Pair<String, String>>)
+
+@Composable
+fun ScannerScreen(viewModel: ScannerViewModel) {
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val bleStatus by viewModel.bleStatus.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val running by viewModel.running.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<Detail?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.padding(horizontal = 12.dp)) {
+            Choices(listOf("Wi-Fi","BLE","Cell","Remote ID","Channels","Security"), tab) { tab = it }
+        }
+        when (tab) {
+            4 -> ChannelScreen(viewModel)
+            5 -> WifiSecuritySummary(snapshot.wifi)
+            0 -> WifiChannelsSummary(snapshot.wifi) { s ->
+                    selected = Detail(s.ssid.ifBlank { "Hidden Wi-Fi network" }, "WI-FI ACCESS POINT", listOf(
+                        "SSID" to s.ssid.ifBlank { "Hidden" }, "BSSID" to s.bssid, "Advertised ciphers" to s.ciphers,
+                        "Frequency" to "${s.frequency} MHz", "Channel" to (s.channel.takeIf { it > 0 }?.toString() ?: "Unavailable"),
+                        "Band" to s.band, "Channel width" to (s.channelWidthMhz?.let { "${it} MHz" } ?: "Not reported"),
+                        "Security" to s.security, "RSSI" to "${s.rssi} dBm", "Last seen" to formatTimestamp(s.lastSeen)
+                    ))
+            }
+            else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (tab) {
+                    1 -> {
+                        item { Text(bleStatus, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) }
+                        items(snapshot.ble, key = { it.id }) { s ->
+                        SignalCard(s.name.ifBlank { "Unnamed BLE device" }, s.address, "${s.rssi} dBm", BleColor) {
+                            selected = Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLUETOOTH LE", listOf(
+                                "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
+                                "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
+                                "Advertised services" to s.serviceUuids.joinToString(", ").ifBlank { "None in advertisement" },
+                                "Advertised company IDs" to s.companyIds.joinToString(" · ") { "0x%04X".format(it) }.ifBlank { "None in advertisement" },
+                                "Connectable" to (s.connectable?.toString() ?: "Not exposed"),
+                                "Last seen" to formatTimestamp(s.lastSeen)
+                            ))
+                        }
+                    }
+                    }
+                    2 -> items(snapshot.cell.sortedWith(compareByDescending<CellSignal> { it.registered }.thenByDescending { if (it.rsrp == Int.MIN_VALUE) -200 else it.rsrp })) { s ->
+                        SignalCard("${if (s.registered) "SERVING · " else ""}${s.type} · ${s.operator.ifBlank { "Operator unavailable" }}", "CID ${displayCell(s.cid)} · TAC ${displayCell(s.tac.toLong())} · PCI ${displayCell(s.pci.toLong())}", if (s.rsrp == Int.MIN_VALUE) "N/A" else "${s.rsrp} dBm", CellColor) {
+                            selected = Detail("${s.type} cell", "CELLULAR", listOf(
+                                "Technology" to s.type, "Operator" to s.operator.ifBlank { "Unavailable" },
+                                "Cell ID" to displayCell(s.cid), "TAC" to displayCell(s.tac.toLong()),
+                                "PCI" to displayCell(s.pci.toLong()), "Registered / serving" to if (s.registered) "Yes" else "No",
+                                "Band" to s.band.ifBlank { "Not exposed by Android" },
+                                "EARFCN / NR-ARFCN" to displayCell(s.channelNumber.toLong()),
+                                "RSRP" to displaySignal(s.rsrp).let { if (it == "Unavailable") it else "${it} dBm" },
+                                "RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "${it} dB" },
+                                "Last seen" to formatTimestamp(s.lastSeen)
+                            ))
+                        }
+                    }
+                    3 -> items(snapshot.drones, key = { it.id }) { s ->
+                        SignalCard(s.model, "Unverified BLE frame category", "${s.rssi} dBm", DroneColor) {
+                            selected = Detail("Remote ID hint", "BLUETOOTH LE", listOf(
+                                "Frame" to s.model, "RSSI" to "${s.rssi} dBm",
+                                "Last seen" to formatTimestamp(s.lastSeen),
+                                "Identity" to "Unverified · no position or serial retained"
+                            ))
+                        }
+                    }
+                }
+                val empty = when (tab) { 1 -> snapshot.ble.isEmpty(); 2 -> snapshot.cell.isEmpty(); 3 -> snapshot.drones.isEmpty(); else -> false }
+                if (empty) item { Text("No observations yet. Check scan status and Android permissions.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(20.dp)) }
+            }
+        }
+    }
+
+    LaunchedEffect(running) { if (!running) selected = null }
+    selected?.let { detail ->
+        AlertDialog(onDismissRequest = { selected = null }, containerColor = Panel,
+            title = { Column {
+                Text(detail.title, color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(detail.category, color = Accent, fontSize = 12.sp)
+            } },
+            text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+                items(detail.fields) { (label, value) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, color = TextMuted, fontSize = 11.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("CLOSE", color = Accent) } })
+    }
+}
+
+
+private fun formatTimestamp(value: Long): String = try {
+    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(value))
+} catch (_: Exception) { value.toString() }
+
+@Composable
+private fun WifiChannelsSummary(networks: List<WifiSignal>, onSelect: (WifiSignal) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Text(if (networks.isEmpty()) "No recent readings. Check Overview for source status." else "${networks.size} recent readings", color = TextMuted, fontSize = 11.sp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(networks, key = { it.id }) { s ->
+                WifiCard(s) { onSelect(s) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WifiSecuritySummary(networks: List<WifiSignal>) {
+    val groups = networks.groupingBy { it.security }.eachCount().toList().sortedByDescending { it.second }
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("ADVERTISED SECURITY", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        if (groups.isEmpty()) item { Text("No recent Wi-Fi readings", color = TextDim) }
+        items(groups) { (security, count) ->
+            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(security, color = TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(count.toString(), color = Accent, fontWeight = FontWeight.Bold)
+            }
+        }
+        item {
+            FieldPanel("Configuration review") {
+                if (networks.any { it.security == "OPEN" }) Text("Open access advertised. Review guest isolation and encryption on your own network.", color = WarningColor)
+                if (networks.any { "WEP" in it.security || "TKIP" in it.ciphers })
+                    Text("Legacy WEP or TKIP advertised. Check your router configuration.", color = WarningColor)
+                Text("Android reports advertised capabilities. The negotiated cipher and actual configuration are unverified.", color = TextDim, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+private fun displayCell(value: Long): String =
+    if (value < 0 || value == Int.MAX_VALUE.toLong() || value == Long.MAX_VALUE) "Unavailable" else value.toString()
+
+private fun displaySignal(value: Int): String =
+    if (value == Int.MAX_VALUE || value == Int.MIN_VALUE) "Unavailable" else value.toString()
+
+
+@Composable
+private fun SignalCard(title: String, detail: String, metric: String, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
+        .border(1.dp, Border, RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(metric, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun WifiCard(sig: WifiSignal, onClick: () -> Unit) {
+    val accent = WifiColor
+    Row(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
+        .border(1.dp, Border, RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(36.dp).background(Panel2, RoundedCornerShape(8.dp))
+            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Text("⌁", color = accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(sig.ssid.ifBlank { "Hidden network" }, color = TextPrimary, fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${sig.bssid} · CH ${sig.channel.takeIf { it > 0 } ?: "—"} · ${sig.security}", color = TextMuted, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text("${sig.rssi} dBm", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}

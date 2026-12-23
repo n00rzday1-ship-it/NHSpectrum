@@ -1,0 +1,44 @@
+# Engineering review and release checklist
+
+Baseline reviewed on 23 December 2026 — `feat/radio-subsystems-architecture-v1`, commit `2d8c65f`. This branch included route fixes, firmware, translations and JVM tests absent from the older default branch. The scope is a foreground diagnostic tool for authorized environments.
+
+## Audit and changes
+
+| Area | Baseline finding | Decision |
+| --- | --- | --- |
+| Android build | Source files split across two nearly identical directories. CI installed platform 36 for a platform 35 build and packaged only debug. | Consolidate Kotlin packages, use platform 35, build debug and unsigned release, exercise the UI on API 29 and 35. |
+| App shell | Startup showed hard-coded successful checks. All permissions were requested at launch, and an ongoing notification could outlive the scan. | Lightweight branding, start paused, request selected permissions on demand, stop phone work on background and remove the ongoing notification. |
+| Radio repository | Receipt time replaced Wi-Fi and BLE observation time. Failed broadcasts reread cached data. The modem path referenced a newer timestamp method on Android 10. | Convert device timestamps, ignore stale callbacks, handle unsupported services, use API-specific timestamps, expire absent readings. |
+| Metadata | Duplicate frequency mapping rounded invalid centers. Unknown security could be labelled open. Hard-coded vendors and a constant false attack flag implied a check. | Share one classifier, display missing data explicitly, remove guesses, group advertised security and ciphers. |
+| Rendering | Synthetic sweep and golden-angle targets resembled directions. Fixed-pixel arches assumed missing widths and could overflow. | Map time and dBm to labelled axes, display per-batch frequency peaks, avoid synthetic interpolation, provide a tabular alternative. |
+| GPS and persistence | Hidden map opened at startup. Reusing a snapshot attached persistent identifiers to several locations. Saves serialized the full object on the main thread. | Defer map creation, gate stale GPS, use time-bounded counts, keep writes on a single conflated IO queue and avoid invalid one-vertex LineStrings. |
+| USB | Any first serial driver could receive a command. Device detach had no explicit handler. Oversized frames could leave a valid-looking suffix. | Detect attached devices, require selection, separate serial and protocol state, reset on removal, discard oversized lines through their terminator. |
+| Firmware | Capacity defaulted to a prior board, ZIP inflation was unbounded, and the ROM path used stub-style response sizing and block padding. | Require a known profile and reported capacity, bound decompression and verify CRC and partition layout, require confirmation, use the classic ROM SPI setup, 1 KiB blocks and four-byte status. |
+| Console and guide | Console output stopped following after the line cap. No standalone assistant. | Bounded console, follow switch, built-in answers and optional device-local model. No automated actions. |
+
+## Dependency and test review
+
+The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024.10.01 and compile/target API 35. Kotlin sources and tests now share the same package root. The unused Google Play location library was removed. The map still depends on archived osmdroid 6.1.20. Evaluate a maintained replacement with reference screenshots before switching. USB support uses usb-serial-for-android 3.10.0 from JitPack. LiteRT-LM 0.16.1 adds native libraries to the APK. Check architecture support, file size, native page alignment and runtime memory on target devices before release.
+
+The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
+
+## Verification and remaining work
+
+Use the build, firmware and emulator workflow results for the exact revision being evaluated. Compiling a target cannot establish physical compatibility. Do not distribute an unsigned build as a production release.
+
+1. Check denied permissions and Bluetooth, Wi-Fi, location and SIM changes on physical Android 10 and Android 15 or later phones. Compare sample timestamps with controlled inputs. Check lifecycle transitions and an extended battery and memory run.
+2. Compare GNSS fixes and the rendered route against independent reference points. Check coarse-only permission, tunnels, disabled GPS, a corrupted cache and airplane mode. A missing tile must not be mistaken for a bad GPS fix.
+3. On expendable backed-up test boards verify the USB bridge, actual flash capacity, boot profile and uploaded package independently. Check denial, detach, multiple devices and reconnect. Validate an entire update and reboot before approving any field install. Keep a known-good independent recovery method available.
+4. Evaluate optional inference on a compatible phone with an approved model. Check memory pressure, invalid files, cancellation and whether answers remain grounded. Device storage limits and model compatibility vary.
+5. Review locales, accessibility, release signing and owner-controlled distribution. New copy is mainly English. A complete translation and screen-reader audit is pending.
+
+## Boundaries
+
+There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The offline map uses cached tiles. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
+
+## References
+
+- [Android Wi-Fi result semantics](https://developer.android.com/develop/connectivity/wifi/wifi-scan), [result timestamps](https://developer.android.com/reference/android/net/wifi/ScanResult) and [cell information timestamps](https://developer.android.com/reference/android/telephony/CellInfo)
+- [Android USB host lifecycle](https://developer.android.com/develop/connectivity/usb/host)
+- [Classic ESP32 serial protocol](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/serial-protocol.html), [firmware image structure](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/firmware-image-format.html) and [partition tables](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/partition-tables.html)
+- [LiteRT-LM Kotlin API](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.16.1/docs/api/kotlin/getting_started.md)
