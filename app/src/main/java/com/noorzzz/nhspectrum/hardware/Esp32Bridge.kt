@@ -20,21 +20,64 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.io.ByteArrayOutputStream
+import android.content.pm.PackageManager
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+data class UsbEntry(val id: Int, val name: String, val ids: String, val driver: String?, val granted: Boolean)
+data class UsbInventory(val status: String, val entries: List<UsbEntry> = emptyList())
+
 /** USB CDC/UART bridge. Physical port-open and firmware handshake are separate states. */
 class Esp32Bridge(private val context: Context) {
-    private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
-    private var port: UsbSerialPort? = null
-    private var readerActive = false
+    private val usbManager = context.getSystemService(UsbManager::class.java)
+    private val _inventory = MutableStateFlow(UsbInventory("Checking USB host"))
+    val inventory: StateFlow<UsbInventory> = _inventory
+    private val _profile = MutableStateFlow<CompanionProfile?>(null)
+    val profile: StateFlow<CompanionProfile?> = _profile
+    @Volatile private var generation = 0L
+    val linkId get() = generation
+    @Volatile private var pending: UsbDevice? = null
+    @Volatile private var flashing = false
+    private val writer = Executors.newSingleThreadExecutor()
+    private var eventsRegistered = false
+    private val deviceEvents = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                val id = getUsbDevice(intent)?.deviceId
+                if (id != null && (activeDriver?.device?.deviceId == id || pending?.deviceId == id)) {
+                    disconnect()
+                    _incoming.tryEmit("USB device removed · link closed")
+                }
+            }
+            refreshInventory()
+        }
+    }
+
+    fun refreshInventory() {
+        val manager = usbManager
+        _inventory.value = when {
+            manager == null || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) ->
+                UsbInventory("USB host unavailable")
+            else -> try {
+                val devices = manager.deviceList.values.sortedBy { it.deviceId }.map { d ->
+                    val driver = runCatching { UsbSerialProber.getDefaultProber().probeDevice(d) }.getOrNull()
+                    UsbEntry(d.deviceId, runCatching { d.productName }.getOrNull()?.take(64) ?: "USB device",
+                        "%04X:%04X".format(d.vendorId, d.productId), driver?.javaClass?.simpleName,
+                        manager.hasPermission(d))
+                }
+                UsbInventory(if (devices.isEmpty()) "No device visible · check OTG, power and cable"
+                    else "USB host · ${devices.size} attached", devices)
+            } catch (_: Exception) { UsbInventory("USB inventory unavailable") }
+        }
+    }
+    @Volatile private var port: UsbSerialPort? = null
+    @Volatile private var readerActive = false
     private var usbConnection: UsbDeviceConnection? = null
     private var ioExecutor: ExecutorService? = null
     private var receiverRegistered = false
-    private var activeDriver: UsbSerialDriver? = null
-    private val receiveLine = ByteArrayOutputStream()
+    @Volatile private var activeDriver: UsbSerialDriver? = null
+    private val receiveLine = SerialLines()
     private val receiveLock = Any()
 
     private val _isConnected = MutableStateFlow(false)
@@ -53,64 +96,70 @@ class Esp32Bridge(private val context: Context) {
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action != actionUsbPermission) return
-            val device = getUsbDevice(intent) ?: run {
-                _isConnecting.value = false
-                _incoming.tryEmit("USB permission response did not contain a device")
-                return
-            }
-            if (!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
-                _isConnecting.value = false
-                _incoming.tryEmit("USB permission denied")
-                return
-            }
-            val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
-                .firstOrNull { it.device.deviceId == device.deviceId }
+            val target = pending ?: return
+            val manager = usbManager ?: return
+            val device = getUsbDevice(intent)
+            if (device != null && device.deviceId != target.deviceId) return
+            pending = null
+            refreshInventory()
+            val driver = runCatching {
+                val actual = manager.deviceList[target.deviceName]
+                if (actual?.deviceId == target.deviceId && manager.hasPermission(actual) &&
+                    intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
+                    UsbSerialProber.getDefaultProber().probeDevice(actual) else null
+            }.getOrNull()
             if (driver == null) {
                 _isConnecting.value = false
-                _incoming.tryEmit("No supported USB serial driver for selected device")
-                return
-            }
-            openPort(driver)
+                _incoming.tryEmit("USB permission denied or device removed")
+            } else openPort(driver)
         }
     }
 
     init {
         try {
-            ContextCompat.registerReceiver(
-                context, permissionReceiver, IntentFilter(actionUsbPermission),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
+            ContextCompat.registerReceiver(context, permissionReceiver, IntentFilter(actionUsbPermission),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
             receiverRegistered = true
+            ContextCompat.registerReceiver(context, deviceEvents, IntentFilter().apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            eventsRegistered = true
         } catch (e: Exception) {
-            Log.e(TAG, "USB permission receiver registration failed", e)
+            Log.e(TAG, "USB receiver registration failed", e)
         }
+        refreshInventory()
     }
 
-    fun connect() {
-        if (_isConnected.value || _isConnecting.value) return
+    fun connect(deviceId: Int? = null) {
+        val manager = usbManager ?: return
+        if (_isConnected.value || _isConnecting.value || flashing) return
         _isConnecting.value = true
-        val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager).firstOrNull()
-        if (driver == null) {
-            _isConnecting.value = false
-            _incoming.tryEmit("No supported USB serial device detected. Check OTG and the USB cable.")
-            return
-        }
-        if (!usbManager.hasPermission(driver.device)) {
-            try {
-                val permissionIntent = PendingIntent.getBroadcast(
-                    context, driver.device.deviceId,
-                    Intent(actionUsbPermission).setPackage(context.packageName),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                )
-                usbManager.requestPermission(driver.device, permissionIntent)
-                _incoming.tryEmit("Waiting for Android USB permission…")
-            } catch (e: Exception) {
+        try {
+            val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
+            val driver = drivers.singleOrNull { deviceId == null || it.device.deviceId == deviceId }
+            if (driver == null) {
                 _isConnecting.value = false
-                _incoming.tryEmit("USB permission request failed: ${e.message ?: "unknown error"}")
+                _incoming.tryEmit("Select one recognized USB serial device in Hardware.")
+                return
             }
-            return
+            if (manager.hasPermission(driver.device)) {
+                openPort(driver)
+                return
+            }
+            check(receiverRegistered) { "USB permission receiver unavailable" }
+            pending = driver.device
+            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val permission = PendingIntent.getBroadcast(context, driver.device.deviceId,
+                Intent(actionUsbPermission).setPackage(context.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or flags)
+            manager.requestPermission(driver.device, permission)
+            _incoming.tryEmit("Waiting for Android USB permission…")
+        } catch (e: Exception) {
+            pending = null
+            _isConnecting.value = false
+            _incoming.tryEmit("USB request failed · ${e.javaClass.simpleName}")
         }
-        openPort(driver)
     }
 
     private fun getUsbDevice(intent: Intent): UsbDevice? = try {
@@ -128,20 +177,15 @@ class Esp32Bridge(private val context: Context) {
             return
         }
         try {
-            val connection = usbManager.openDevice(driver.device)
-                ?: throw IOException("Android could not open USB device")
-            val selectedPort = driver.ports.firstOrNull()
-                ?: throw IOException("USB serial driver exposes no ports")
-            selectedPort.open(connection)
-            selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            val selectedPort = openFreshPort(driver)
+            generation++
             synchronized(receiveLock) { receiveLine.reset() }
             port = selectedPort
-            usbConnection = connection
             activeDriver = driver
-            startReader(selectedPort)
             _isConnected.value = true
             _isConnecting.value = false
             _isReady.value = false
+            startReader(selectedPort)
             _incoming.tryEmit("USB serial port open · 115200 8-N-1")
             _incoming.tryEmit("Verifying NHSpectrum protocol v1…")
             // The ESP may have booted before Android opened the port. Request a fresh hello.
@@ -155,69 +199,50 @@ class Esp32Bridge(private val context: Context) {
     }
 
     /** USB callbacks may split UTF-8 and JSON at any byte. Decode only complete lines. */
-    private fun consumeBytes(data: ByteArray) {
+    private fun consumeBytes(data: ByteArray, session: Long) {
         synchronized(receiveLock) {
-            data.forEach { byte ->
-                when (byte) {
-                    10.toByte() -> {
-                        val raw = receiveLine.toByteArray()
-                        receiveLine.reset()
-                        val line = raw.toString(Charsets.UTF_8).trim()
-                        if (line.isNotEmpty()) handleLine(line)
+            if (generation != session || !readerActive) return
+            receiveLine.accept(data, { _incoming.tryEmit("Oversized serial frame discarded") }) { line ->
+                if (line.startsWith("{")) {
+                    val json = runCatching { org.json.JSONObject(line) }.getOrNull()
+                    if (json == null || json.optInt("v", -1) != 1) {
+                        _incoming.tryEmit("Malformed or unsupported serial frame ignored")
+                        return@accept
                     }
-                    13.toByte() -> Unit
-                    else -> {
-                        if (receiveLine.size() < MAX_LINE_BYTES) receiveLine.write(byte.toInt())
-                        else {
-                            receiveLine.reset()
-                            _incoming.tryEmit("Serial frame discarded · line exceeded ${MAX_LINE_BYTES} bytes")
-                        }
+                    if (json.optString("type") == "hello_ack") {
+                        val reported = CompanionProfile.parse(json.optInt("v"), json.optString("chip"),
+                            json.optString("firmware"), json.optLong("flash_size_bytes", 0L))
+                        _profile.value = reported
+                        _flashSizeBytes.value = reported?.capacity
+                        _isReady.value = reported != null
+                        if (reported == null) _incoming.tryEmit("Unknown companion firmware · updates blocked")
                     }
+                    if (_isReady.value) _incoming.tryEmit(line)
+                } else if (line.all { it.code in 32..126 }) {
+                    _incoming.tryEmit("Serial · " + line.take(240))
                 }
             }
         }
-    }
-
-    private fun handleLine(line: String) {
-        // Ignore binary boot noise; preserve readable boot diagnostics and JSON protocol lines.
-        val printable = line.filter { it == '\t' || it.code in 0x20..0x7E }
-        if (printable.isBlank()) return
-        if (printable.startsWith("{")) {
-            try {
-                val json = org.json.JSONObject(printable)
-                val type = json.optString("type")
-                if (type == "hello_ack" && json.optInt("v") == 1) {
-                    val reportedFlashBytes = json.optLong("flash_size_bytes", 0L)
-                    _flashSizeBytes.value = reportedFlashBytes
-                        .takeIf { it in (1024L * 1024L)..(64L * 1024L * 1024L) }
-                        ?.toInt()
-                    _isReady.value = true
-                }
-            } catch (_: Exception) {
-                _incoming.tryEmit("Malformed firmware JSON frame discarded")
-                return
-            }
-        } else if (printable.length < line.length / 2) {
-            return
-        }
-        _incoming.tryEmit(printable)
     }
 
     fun send(command: String): Boolean {
-        if (!_isConnected.value) return false
-        return try {
-            val bytes = (command.trim() + "\n").toByteArray(Charsets.UTF_8)
-            port?.write(bytes, 1500) ?: return false
+        val session = generation
+        val output = port ?: return false
+        if (!_isConnected.value || flashing || command.any { it == '\r' || it == '\n' }) return false
+        return runCatching {
+            writer.execute {
+                if (session == generation && output === port && !flashing) {
+                    try { output.write((command.trim() + "\n").toByteArray(), 1500) }
+                    catch (_: Exception) { _incoming.tryEmit("USB serial write failed") }
+                }
+            }
             true
-        } catch (e: IOException) {
-            Log.e(TAG, "Serial write failed", e)
-            _incoming.tryEmit("USB serial write failed: ${e.message ?: "I/O error"}")
-            false
-        }
+        }.getOrDefault(false)
     }
 
     suspend fun flashFirmware(
         images: List<Esp32Image>,
+        expectedLink: Long,
         eraseEntireFlash: Boolean,
         detectedFlashSizeBytes: Int,
         onProgress: (String, Int) -> Unit
@@ -227,6 +252,12 @@ class Esp32Bridge(private val context: Context) {
         if (_isConnecting.value) throw IOException("USB connection is still opening")
 
         val driver = activeDriver ?: throw IOException("USB serial driver is unavailable")
+        check(generation == expectedLink && _profile.value?.allowsWroomUpdate == true &&
+            _flashSizeBytes.value == detectedFlashSizeBytes) { "USB profile changed. Reconnect and check capacity." }
+        flashing = true
+        val session = ++generation
+        _profile.value = null
+        _flashSizeBytes.value = null
         _isReady.value = false
         _incoming.tryEmit("FIRMWARE MODE · stopping telemetry reader and entering ROM bootloader")
 
@@ -240,7 +271,11 @@ class Esp32Bridge(private val context: Context) {
         var flashError: Exception? = null
         var flashingPort: UsbSerialPort? = null
         try {
+            writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            synchronized(receiveLock) { receiveLine.reset() }
+            check(session == generation) { "USB link changed" }
             flashingPort = openFreshPort(driver)
+            check(session == generation) { "Device disconnected" }
             port = flashingPort
             Esp32RomFlasher(flashingPort, detectedFlashSizeBytes).flash(images, eraseEntireFlash, onProgress)
         } catch (e: Exception) {
@@ -250,7 +285,8 @@ class Esp32Bridge(private val context: Context) {
             try { flashingPort?.close() } catch (_: Exception) {}
             port = null
             usbConnection = null
-            if (_isConnected.value) {
+            flashing = false
+            if (_isConnected.value && generation == session) {
                 try {
                     val normalPort = openFreshPort(driver)
                     port = normalPort
@@ -272,10 +308,10 @@ class Esp32Bridge(private val context: Context) {
     }
 
     private fun openFreshPort(driver: UsbSerialDriver): UsbSerialPort {
-        val connection = usbManager.openDevice(driver.device)
-            ?: throw IOException("Android could not reopen the CH340 USB device")
+        val connection = usbManager?.openDevice(driver.device)
+            ?: throw IOException("Android could not open the USB device")
         val selectedPort = driver.ports.firstOrNull()
-            ?: throw IOException("USB serial driver exposes no ports")
+            ?: run { connection.close(); throw IOException("USB serial driver exposes no ports") }
         try {
             selectedPort.open(connection)
             selectedPort.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
@@ -287,26 +323,23 @@ class Esp32Bridge(private val context: Context) {
         }
     }
 
-    /**
-     * Use the driver's queued USBRequest reader. The library's timed bulkTransfer
-     * reader probes USB GET_STATUS after idle timeouts; several Android/CH340 hosts
-     * reject that control request even while the serial endpoint remains usable.
-     */
+
     private fun startReader(selectedPort: UsbSerialPort) {
         // CH340 (1a86:7523) on some Android OTG host stacks rejects queued UsbRequest
         // re-queues. Use the driver's bounded bulkTransfer path for this low-bandwidth
         // newline-delimited telemetry stream; a timeout with no data returns 0 and is normal.
+        val session = generation
         readerActive = true
         ioExecutor = Executors.newSingleThreadExecutor().also { executor ->
             executor.submit {
                 val buffer = ByteArray(READ_BUFFER_BYTES)
                 try {
-                    while (readerActive && selectedPort.isOpen) {
+                    while (readerActive && generation == session && selectedPort.isOpen) {
                         val count = selectedPort.read(buffer, 500)
-                        if (count > 0) consumeBytes(buffer.copyOf(count))
+                        if (count > 0) consumeBytes(buffer.copyOf(count), session)
                     }
                 } catch (e: Exception) {
-                    if (readerActive) {
+                    if (readerActive && generation == session) {
                         Log.e(TAG, "Queued USB serial reader failed", e)
                         _incoming.tryEmit(
                             "USB transport stopped · ${activeDriver?.device?.vendorId?.toString(16) ?: "?"}:" +
@@ -320,7 +353,11 @@ class Esp32Bridge(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun disconnect() {
+        generation++
+        pending = null
+        _profile.value = null
         _isConnecting.value = false
         _isReady.value = false
         _flashSizeBytes.value = null
@@ -334,11 +371,18 @@ class Esp32Bridge(private val context: Context) {
         try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         ioExecutor = null
         _isConnected.value = false
-        synchronized(receiveLock) { receiveLine.reset() }
+        synchronized(receiveLock) {
+            receiveLine.reset()
+            _isReady.value = false
+            _profile.value = null
+            _flashSizeBytes.value = null
+        }
     }
 
     fun release() {
         disconnect()
+        writer.shutdownNow()
+        if (eventsRegistered) runCatching { context.unregisterReceiver(deviceEvents) }
         if (receiverRegistered) {
             try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
             receiverRegistered = false
@@ -347,7 +391,6 @@ class Esp32Bridge(private val context: Context) {
 
     companion object {
         private const val TAG = "Esp32Bridge"
-        private const val MAX_LINE_BYTES = 4096
         private const val READ_BUFFER_BYTES = 4096
     }
 }

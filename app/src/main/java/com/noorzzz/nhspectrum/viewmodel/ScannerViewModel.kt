@@ -22,6 +22,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipFile
 import com.noorzzz.nhspectrum.hardware.Esp32Image
+import com.noorzzz.nhspectrum.hardware.FirmwareLayout
+import java.io.DataInputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,8 +74,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         _selectedEspDevice.value = null
     }
 
-    private val _espConnected = MutableStateFlow(false)
-    val espConnected: StateFlow<Boolean> = _espConnected.asStateFlow()
+    val usbInventory = esp32.inventory
+    val espProfile = esp32.profile
+    val espConnected = esp32.isConnected
+    val linkId get() = esp32.linkId
+    fun refreshUsb() = esp32.refreshInventory()
     val espConnecting: StateFlow<Boolean> = esp32.isConnecting
     val espReady: StateFlow<Boolean> = esp32.isReady
     val espFlashSizeBytes: StateFlow<Int?> = esp32.flashSizeBytes
@@ -98,7 +103,14 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val firmwareStage: StateFlow<String> = _firmwareStage.asStateFlow()
 
     init {
-        viewModelScope.launch { esp32.isConnected.collect { _espConnected.value = it } }
+        viewModelScope.launch {
+            esp32.isConnected.collect { connected ->
+                if (!connected) {
+                    _espDevices.value = emptyList()
+                    _selectedEspDevice.value = null
+                }
+            }
+        }
         viewModelScope.launch {
             esp32.incoming.collect { line -> handleEspLine(line) }
         }
@@ -107,7 +119,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 if (ready) {
                     addTerminalLine(" ")
                     addTerminalLine("H U N T W A R E  //  LINK ESTABLISHED")
-                    addTerminalLine("ESP32 protocol v1 verified · USB serial is responding")
+                    addTerminalLine("Companion reported protocol v1 · USB serial is responding")
                     addTerminalLine("[SELF-CHECK] Requesting firmware diagnostics…")
                     esp32.send("self_test")
                     esp32.send("status")
@@ -182,18 +194,23 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun exportWardriveGeoJson(): String = wardrive.exportGeoJson()
 
-    fun connectEsp32() {
+    fun connectEsp32(deviceId: Int? = null) {
+        if (_firmwareBusy.value) return
         if (esp32.isConnected.value || esp32.isConnecting.value) return
         addTerminalLine("> USB device connection requested")
-        esp32.connect()
+        esp32.connect(deviceId)
     }
 
     fun disconnectEsp32() {
+        if (_firmwareBusy.value) return
         esp32.disconnect()
         addTerminalLine("> ESP32 USB link closed")
     }
 
-    fun flashEsp32Package(uri: Uri, selectedFlashSizeBytes: Int) {
+    fun flashEsp32Package(uri: Uri, confirmedLink: Long) {
+        val profile = esp32.profile.value ?: return
+        val selectedFlashSizeBytes = profile.capacity ?: return
+        if (!profile.allowsWroomUpdate || !esp32.isReady.value || confirmedLink != esp32.linkId) return
         if (_firmwareBusy.value) return
         if (!esp32.isConnected.value) {
             addTerminalLine("FLASH ERROR · Connect the ESP32 USB device first.")
@@ -229,6 +246,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         // ZipFile reads the central directory. This is more reliable for SAF
                         // document-provider downloads than streaming entries from ZipInputStream.
                         ZipFile(archiveFile).use { zip ->
+                            require(zip.size() <= 32) { "Too many archive entries" }
                             val entries = zip.entries()
                             while (entries.hasMoreElements()) {
                                 val entry = entries.nextElement()
@@ -242,8 +260,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                                     throw IllegalArgumentException("Duplicate firmware entry: $name")
                                 }
                                 zip.getInputStream(entry).use { stream ->
-                                    val bytes = stream.readBytes()
-                                    if (bytes.size.toLong() != entry.size) {
+                                    val bytes = ByteArray(entry.size.toInt())
+                                    DataInputStream(stream).readFully(bytes)
+                                    if (stream.read() != -1 || java.util.zip.CRC32().apply { update(bytes) }.value != entry.crc) {
                                         throw IllegalArgumentException("Incomplete ZIP entry $name: expected ${entry.size}, read ${bytes.size}")
                                     }
                                     found[name] = bytes
@@ -260,25 +279,18 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                             "Firmware ZIP is missing: ${missing.joinToString()}. Select the original HUNTWARE-ESP32-WROOM32 ZIP artifact, not an extracted folder or APK."
                         )
                     }
+                    FirmwareLayout.validate(found.getValue("bootloader.bin"), found.getValue("partitions.bin"),
+                        found.getValue("firmware.bin"), selectedFlashSizeBytes)
                     listOf(
                         Esp32Image("bootloader.bin", 0x1000, found.getValue("bootloader.bin")),
                         Esp32Image("partitions.bin", 0x8000, found.getValue("partitions.bin")),
                         Esp32Image("firmware.bin", 0x10000, found.getValue("firmware.bin"))
                     )
                 }
-                require(
-                    selectedFlashSizeBytes in (1 * 1024 * 1024)..(64 * 1024 * 1024) &&
-                        selectedFlashSizeBytes % 4096 == 0
-                ) { "Select a valid ESP32 flash capacity before flashing." }
-                val reportedFlashSize = esp32.flashSizeBytes.value
-                if (reportedFlashSize != null && reportedFlashSize != selectedFlashSizeBytes) {
-                    throw IllegalArgumentException(
-                        "Selected capacity does not match the board-reported flash size. Recheck the module before flashing."
-                    )
-                }
+                check(esp32.profile.value == profile && esp32.linkId == confirmedLink) { "USB link changed" }
                 _firmwareStage.value =
                     "Preparing ROM flash · ${selectedFlashSizeBytes / (1024 * 1024)} MB capacity"
-                esp32.flashFirmware(images, false, selectedFlashSizeBytes) { stage, progress ->
+                esp32.flashFirmware(images, confirmedLink, false, selectedFlashSizeBytes) { stage, progress ->
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }
@@ -296,7 +308,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Local help/device commands never require a connected board. */
     fun sendCommand(raw: String) {
-        val command = raw.trim()
+        if (_firmwareBusy.value) return
+        val command = raw.trim().take(180)
         if (command.isBlank()) return
         val normalized = command.lowercase()
         addTerminalLine("> $command")
@@ -335,7 +348,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "lab simulate deauth" -> "lab_simulate_deauth"
             "lab simulate evil-twin" -> "lab_simulate_evil_twin"
             "lab simulate ble-flood" -> "lab_simulate_ble_flood"
-            else -> if (command.startsWith("set channel ")) "set_channel " + command.substringAfterLast(' ') else null
+            else -> null
         }
         if (firmwareCommand == null) {
             addTerminalLine("ERROR: unknown command. Type /help.")
@@ -360,7 +373,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "CMD|scan start|Start passive Wi-Fi management observation",
             "CMD|scan stop / stopscan / scanstop|Stop passive observation",
             "CMD|hello|Repeat protocol handshake",
-            "CMD|set channel <1-13>|Change passive 2.4 GHz monitor channel",
             "CMD|lab tests|Run synthetic detector-path tests",
             "CMD|lab simulate deauth|Simulate deauth alert · no RF transmission",
             "CMD|lab simulate evil-twin|Simulate SSID/security mismatch",
@@ -432,12 +444,14 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "self_test" -> {
                 val passed = json.optBoolean("ok")
                 addTerminalLine("[SELF-CHECK] " + if (passed) "PASS" else "CHECK REQUIRED")
-                addTerminalLine("Radio: ${json.optString("wifi", "unknown")} · queue: ${json.optString("queue", "unknown")} · heap: ${json.optInt("free_heap_bytes")} bytes")
+                addTerminalLine("Radio: ${json.optString("wifi", "unknown")} · queue: ${json.optString("queue", "unknown")} · heap: ${json.optString("free_heap_bytes", "—")} bytes")
             }
             "status" -> addTerminalLine(
-                "STATUS · monitor ${json.optString("wifi_scan_state")} · CH ${json.optInt("wifi_channel")} · AP events ${json.optInt("aps_seen")} · deauth observed ${json.optInt("deauth_events")} · disassoc observed ${json.optInt("disassoc_events")} · dropped ${json.optInt("dropped_events")}"
+                "STATUS · monitor ${json.optString("wifi_scan_state")} · CH ${json.optString("wifi_channel", "—")} · AP events ${json.optString("aps_seen", "—")} · deauth observed ${json.optString("deauth_events", "—")} · disassoc observed ${json.optString("disassoc_events", "—")} · dropped ${json.optString("dropped_events", "—")}"
             )
             "wifi_ap_observation" -> {
+                if (!json.has("rssi_dbm") || !json.has("channel") || json.optString("bssid").isBlank() ||
+                    json.optInt("rssi_dbm", 127) !in -160..0 || json.optInt("channel") !in 1..14) return
                 val device = EspObservedDevice(
                     id = json.optString("bssid"),
                     ssid = json.optString("ssid"),
@@ -452,7 +466,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 addTerminalLine("AP OBSERVED · ${device.ssid.ifBlank { "<hidden>" }} · ${device.bssid} · ${device.rssiDbm} dBm · CH ${device.channel}")
             }
             "wifi_management_event" -> addTerminalLine(
-                "802.11 ${json.optString("subtype")} OBSERVED · TX ${json.optString("transmitter")} · BSSID ${json.optString("bssid")} · reason ${json.optInt("reason_code")} · ${json.optInt("rssi_dbm")} dBm"
+                "802.11 ${json.optString("subtype")} OBSERVED · TX ${json.optString("transmitter")} · BSSID ${json.optString("bssid")} · reason ${json.optString("reason_code", "—")} · ${json.optString("rssi_dbm", "—")} dBm"
             )
             "lab_simulation" -> addTerminalLine("[SIMULATED LAB EVENT] ${json.optString("test")} · ${json.optString("detail")}")
             "lab_test_summary" -> addTerminalLine("[LAB TESTS] ${json.optInt("tests")} synthetic detector-path checks emitted · ${if (json.optBoolean("ok")) "PASS" else "FAILED"}")

@@ -70,9 +70,10 @@ fun RadarScreen(viewModel: ScannerViewModel) {
         )
     }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val now by produceState(System.currentTimeMillis(), running, settings.quietDisplay) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running, settings.quietDisplay) {
         while (running) {
-            value = System.currentTimeMillis()
+            now = System.currentTimeMillis()
             delay(if (settings.quietDisplay) 5_000L else 1_000L)
         }
     }
