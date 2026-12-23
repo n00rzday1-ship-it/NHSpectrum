@@ -108,7 +108,7 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                     }
                 }
                 5 -> TerminalScreen(vm)
-                6 -> if (active) SatsScreen(vm)
+                6 -> if (active) SatsScreen()
                 7 -> SettingsScreen(vm)
                 8 -> GuideScreen(vm)
             }

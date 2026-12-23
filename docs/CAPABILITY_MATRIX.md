@@ -1,26 +1,17 @@
-# NHSpectrum Capability Matrix
+# Runtime capabilities
 
-| Feature | Stock Android | ESP32-S3 companion | USB Wi-Fi adapter |
-|---|---|---|---|
-| Nearby AP list | Yes, throttled/cached | Passive 2.4 GHz scan | Depends on chipset + kernel driver |
-| 5 GHz AP list | If phone supports | No on S3 | Depends on driver |
-| 6 GHz AP list | If phone supports | No on S3 | Depends on driver |
-| Raw Wi-Fi management frames | No general public API | Passive 2.4 GHz monitor callback | Only if driver exposes monitor mode |
-| Deauth/disassoc detection | Connection-drop heuristic only | Passive frame observation | Passive frame observation if monitor mode works |
-| Packet injection | Not supported | Not implemented | Not implemented |
-| BLE advertisements | Android BLE scanner | ESP32 BLE scan | Not applicable |
-| Full BLE promiscuous sniffer | No | Not guaranteed by standard Arduino BLE scan | Not applicable |
-| Calibrated wideband RF spectrum | No | No; channel observation only | Only with an actual SDR/spectrum receiver |
-| Cellular cell observations | TelephonyManager, partial | No | No |
-| GNSS satellite status | GnssStatus | No | Optional dedicated GNSS receiver only |
-| Open Drone ID | BLE if broadcast/API exposes it | Passive BLE support varies by stack | Wi-Fi Remote ID only if raw frame path exists |
+Read this table as an implementation inventory. Field validation is tracked in the [engineering review](FIELD_REVIEW.md). Device availability, permission, driver match and a successful measurement are distinct states.
 
-## Never claim without verification
+| Source | In this branch | Limits |
+| --- | --- | --- |
+| Android Wi-Fi | Advertised security, RSSI, primary frequency, band, channel and width when reported | Throttled by Android. Unknown security stays unknown. Channel history does not measure continuous RF power. |
+| Android BLE | Recent advertisements, RSSI, advertised power, service UUIDs and company identifiers | No arbitrary packet capture. An identifier does not verify a device model. Raw manufacturer payloads are omitted. |
+| Remote ID hints | BLE frame category and RSSI | Unverified subset of BLE. No aircraft or operator position, aircraft count or identity claim. |
+| Modem | Validated LTE and NR observations, Android-reported RSRP and optional RSRQ, band and channel | Disabled initially. A missing or partial modem response is inconclusive. No tower positions. |
+| GNSS | Phone fix, route and satellite status when supplied | Receiver accuracy is an estimate. No imagery or external correction source. |
+| ESP32-WROOM-32 | V1 serial profile, diagnostics, status and guarded firmware update path | Reported 2 MiB or 4 MiB only for updates. Requires physical test. |
+| ESP32-S3 | Recognized companion profile and console | Separate legacy sketch. No Android flashing. No BLE or calibrated spectrum support claimed. |
+| Other USB | Device inventory, USB permission and serial driver status | TP-Link, Alfa and other adapter branding never implies driver support. No USB Wi-Fi or SDR data driver is included. |
+| Local guide | Built-in explanations and optional local LiteRT-LM inference | Requires a compatible user-supplied model for AI. No background inference service or network fallback. |
 
-- USB Host does not provide a kernel driver for RTL8812AU, MT7612U or TL-WN722N.
-- ESP32-S3 does not provide 5 GHz or 6 GHz Wi-Fi.
-- Android WifiManager scan results are not raw monitor-mode packets.
-- BLE scanner callbacks are not a complete promiscuous BLE capture.
-- Channel density is not a calibrated spectrum analyzer.
-- Cell IDs do not reveal a physical tower's coordinates.
-- RSSI does not provide reliable metre-level ranging.
+The dashboard and route summaries use Android observations. USB telemetry stays in Hardware and Console. Device uptime does not establish an absolute time or align observations to the phone's GPS clock. Firmware simulations never enter the phone measurement history.

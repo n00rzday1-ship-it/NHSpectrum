@@ -36,6 +36,15 @@ class Esp32Bridge(private val context: Context) {
     private val _profile = MutableStateFlow<CompanionProfile?>(null)
     val profile: StateFlow<CompanionProfile?> = _profile
     @Volatile private var generation = 0L
+    private var lastHeartbeatMs = 0L
+    fun expireHeartbeat() = synchronized(receiveLock) {
+        if (_isReady.value && android.os.SystemClock.elapsedRealtime() - lastHeartbeatMs > 18000L) {
+            _isReady.value = false
+            _profile.value = null
+            _flashSizeBytes.value = null
+            _incoming.tryEmit("Companion heartbeat expired · request hello to identify it again")
+        }
+    }
     val linkId get() = generation
     @Volatile private var pending: UsbDevice? = null
     @Volatile private var flashing = false
@@ -217,6 +226,9 @@ class Esp32Bridge(private val context: Context) {
                         _isReady.value = reported != null
                         if (reported == null) _incoming.tryEmit("Unknown companion firmware · updates blocked")
                     }
+                    if (_isReady.value && json.optString("type") in setOf("hello_ack", "status")) {
+                        lastHeartbeatMs = android.os.SystemClock.elapsedRealtime()
+                    }
                     if (_isReady.value) _incoming.tryEmit(line)
                 } else if (line.all { it.code in 32..126 }) {
                     _incoming.tryEmit("Serial · " + line.take(240))
@@ -252,6 +264,7 @@ class Esp32Bridge(private val context: Context) {
         if (_isConnecting.value) throw IOException("USB connection is still opening")
 
         val driver = activeDriver ?: throw IOException("USB serial driver is unavailable")
+        expireHeartbeat()
         check(generation == expectedLink && _profile.value?.allowsWroomUpdate == true &&
             _flashSizeBytes.value == detectedFlashSizeBytes) { "USB profile changed. Reconnect and check capacity." }
         flashing = true
@@ -289,6 +302,10 @@ class Esp32Bridge(private val context: Context) {
             if (_isConnected.value && generation == session) {
                 try {
                     val normalPort = openFreshPort(driver)
+                    if (!_isConnected.value || generation != session) {
+                        normalPort.close()
+                        throw IOException("USB device changed")
+                    }
                     port = normalPort
                     startReader(normalPort)
                     _incoming.tryEmit(
@@ -337,6 +354,7 @@ class Esp32Bridge(private val context: Context) {
                     while (readerActive && generation == session && selectedPort.isOpen) {
                         val count = selectedPort.read(buffer, 500)
                         if (count > 0) consumeBytes(buffer.copyOf(count), session)
+                        expireHeartbeat()
                     }
                 } catch (e: Exception) {
                     if (readerActive && generation == session) {
@@ -368,7 +386,6 @@ class Esp32Bridge(private val context: Context) {
         port = null
         usbConnection = null
         activeDriver = null
-        try { ioExecutor?.shutdownNow() } catch (_: Exception) {}
         ioExecutor = null
         _isConnected.value = false
         synchronized(receiveLock) {

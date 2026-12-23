@@ -1,5 +1,7 @@
 # NHSpectrum — Radio Subsystems Architecture (v1)
 
+> Design proposal retained for historical context. See [the implementation review](FIELD_REVIEW.md) and [current capabilities](CAPABILITY_MATRIX.md) for what ships in this branch.
+
 ## Status and engineering contract
 
 This branch starts a controlled architecture expansion from the known-good map branch. It is **not** a claim that every module in the requested specification is already implemented or hardware-validated. Existing map, wardriving, Wi-Fi, BLE, cellular, GNSS, drone and ESP32 code must be regression-tested before integration.

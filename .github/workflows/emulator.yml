@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Start a clean Android emulator
+      - name: Install emulator and create clean virtual device
         env:
           API: ${{ matrix.api }}
         run: |
@@ -39,20 +39,36 @@ jobs:
           "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "platform-tools" "$image"
           echo no | "$sdk/avdmanager" create avd -n field -k "$image" --device pixel_4
           sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd field -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
-          adb start-server
-      - name: Test the application
+      - name: Confirm boot and run the application tests
         run: |
-          ./gradlew assembleDebug assembleDebugAndroidTest
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          set -eu
+          adb start-server
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -version
+          "$emulator" -list-avds
+          "$emulator" -avd field -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -no-metrics -gpu software -camera-back none -memory 2048 -cores 2 > emulator.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 80); do
+            if ! kill -0 "$pid"; then tail -n 80 emulator.log && exit 1; fi
+            if timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then
+              break
+            fi
+            sleep 3
+          done
+          adb devices
+          timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent 82
-          ./gradlew connectedDebugAndroidTest
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          ./gradlew connectedDebugAndroidTest --max-workers 2 || {
+            timeout 15 adb logcat -d -s AndroidRuntime:E TestRunner:E | tail -n 120 || true
+            exit 1
+          }
       - name: Collect emulator diagnostics
         if: always()
-        run: |
-          tail -n 30 emulator.log || true
-          adb logcat -d -s AndroidRuntime:E TestRunner:E | tail -n 120 || true
+        run: tail -n 50 emulator.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

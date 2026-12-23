@@ -2,6 +2,13 @@ name: Build NHSpectrum APK
 
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'firmware/**'
+      - '.github/workflows/emulator.yml'
+      - '.github/workflows/firmware-wroom.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,6 +38,14 @@ jobs:
       - name: Unit tests, Android lint and complete APK
         run: |
           ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
+          python3 - <<'PYTHON'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(f).getroot() for f in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
+          assert suites, "Missing unit test reports"
+          print("Unit test counts", {k: sum(int(s.get(k,0)) for s in suites) for k in ("tests","failures","errors","skipped")})
+          PYTHON
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/apk/debug/app-debug.apk
           APK_SIZE=$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)
           echo "Complete NHSpectrum APK built: $APK_SIZE bytes"

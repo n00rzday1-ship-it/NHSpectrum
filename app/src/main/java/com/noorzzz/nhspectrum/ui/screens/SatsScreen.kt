@@ -8,6 +8,9 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.delay
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.noorzzz.nhspectrum.ui.theme.*
-import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -48,7 +50,7 @@ private data class LiveSatellite(
 )
 
 @Composable
-fun SatsScreen(viewModel: ScannerViewModel) {
+fun SatsScreen() {
     val context = LocalContext.current
     var satellites by remember { mutableStateOf<List<LiveSatellite>>(emptyList()) }
     var status by remember { mutableStateOf("Waiting for GNSS status") }
@@ -57,12 +59,35 @@ fun SatsScreen(viewModel: ScannerViewModel) {
     var receiverAccuracy by remember { mutableStateOf<Float?>(null) }
     var selectedSatellite by remember { mutableStateOf<LiveSatellite?>(null) }
 
-    DisposableEffect(context) {
+    var revision by remember { mutableIntStateOf(0) }
+    var lastSatelliteMs by remember { mutableLongStateOf(0) }
+    var lastLocationMs by remember { mutableLongStateOf(0) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { revision++ }
+    LaunchedEffect(lastSatelliteMs) {
+        if (lastSatelliteMs > 0) {
+            delay(10000L)
+            satellites = emptyList()
+            selectedSatellite = null
+            status = "Waiting for recent GNSS measurements"
+        }
+    }
+    LaunchedEffect(lastLocationMs) {
+        if (lastLocationMs > 0) {
+            delay((lastLocationMs + 10000L - SystemClock.elapsedRealtime()).coerceIn(0L,10000L))
+            receiverLocation = null
+            receiverAccuracy = null
+        }
+    }
+
+    DisposableEffect(context, revision) {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         var callback: GnssStatus.Callback? = null
         val locationListener = LocationListener { location ->
             if (!location.latitude.isFinite() || !location.longitude.isFinite()) return@LocationListener
+            val time = location.elapsedRealtimeNanos / 1000000L
+            if (time <= lastLocationMs || SystemClock.elapsedRealtime() - time !in 0L..9999L) return@LocationListener
+            lastLocationMs = time
             receiverLocation = String.format(java.util.Locale.US, "%.6f, %.6f", location.latitude, location.longitude)
             receiverAccuracy = location.accuracy.takeIf { location.hasAccuracy() && it.isFinite() && it > 0f }
         }
@@ -77,7 +102,14 @@ fun SatsScreen(viewModel: ScannerViewModel) {
                 var lastUiSnapshotAt = 0L
                 val gnssCallback = object : GnssStatus.Callback() {
                     override fun onStarted() { status = "GNSS started · acquiring satellite measurements" }
-                    override fun onStopped() { status = "GNSS stopped · check Location and battery restrictions" }
+                    override fun onStopped() {
+                        satellites = emptyList()
+                        selectedSatellite = null
+                        receiverLocation = null
+                        receiverAccuracy = null
+                        lastSatelliteMs = 0
+                        status = "GNSS stopped · check Location and battery restrictions"
+                    }
                     override fun onFirstFix(ttffMillis: Int) {
                         firstFixMs = ttffMillis
                         status = "GNSS first fix acquired"
@@ -116,6 +148,7 @@ fun SatsScreen(viewModel: ScannerViewModel) {
                                 .groupBy { "${it.constellation}-${it.id}" }
                                 .mapNotNull { (_, sameSatellite) -> sameSatellite.maxByOrNull { it.cn0 } }
                                 .sortedWith(compareByDescending<LiveSatellite> { it.usedInFix }.thenByDescending { it.cn0 })
+                            lastSatelliteMs = now
                             if (rows != satellites) satellites = rows
                             val nextStatus = if (rows.isEmpty()) "GPS active · waiting for satellite measurements" else "Live GNSS · ${rows.size} satellites in view"
                             if (status != nextStatus) status = nextStatus
@@ -161,12 +194,16 @@ fun SatsScreen(viewModel: ScannerViewModel) {
     ) {
         item(key = "gnss_header") {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("LIVE GNSS SKY VIEW", color = SatColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                Text("GNSS sky view", color = SatColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                 Spacer(Modifier.height(6.dp))
-                Text(status, color = TextMuted, fontSize = 10.sp)
-                firstFixMs?.let { Text("GNSS time to first fix: ${it} ms", color = TextDim, fontSize = 10.sp) }
-                receiverLocation?.let { Text("Phone GPS fix · " + it, color = Accent, fontSize = 10.sp) }
-                receiverAccuracy?.let { Text("Position accuracy · ±${it.toInt()} m", color = TextDim, fontSize = 10.sp) }
+                Text(status, color = TextMuted, fontSize = 13.sp)
+                if (status == "Precise location permission required" || status == "Location permission denied by Android") {
+                    TextButton(onClick = { permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Allow location") }
+                }
+                firstFixMs?.let { Text("GNSS time to first fix: ${it} ms", color = TextDim, fontSize = 13.sp) }
+                receiverLocation?.let { Text("Phone GPS fix · " + it, color = Accent, fontSize = 13.sp) }
+                receiverAccuracy?.let { Text("Position accuracy · ±${it.toInt()} m", color = TextDim, fontSize = 13.sp) }
                 Spacer(Modifier.height(14.dp))
                 Canvas(Modifier.size(240.dp)) {
                     val cx = size.width / 2f
@@ -185,15 +222,15 @@ fun SatsScreen(viewModel: ScannerViewModel) {
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("IN VIEW: ${satellites.size}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("USED IN FIX: ${satellites.count { it.usedInFix }}", color = SuccessColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("IN VIEW: ${satellites.size}", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("USED IN FIX: ${satellites.count { it.usedInFix }}", color = SuccessColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Tap a satellite row for its GNSS system and receiver measurements.", color = TextMuted, fontSize = 9.sp, modifier = Modifier.padding(vertical = 6.dp))
+                Text("Tap a satellite row for its GNSS system and receiver measurements.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
             }
         }
         if (satellites.isEmpty()) {
             item(key = "gnss_empty") {
-                Text("Satellite values appear here when the phone GNSS receiver reports them. Outdoor sky view improves reception.", color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+                Text("Satellite values appear here when the phone GNSS receiver reports them. Outdoor sky view improves reception.", color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
             }
         } else {
             items(satellites, key = { "${it.constellation}-${it.id}" }, contentType = { "satellite" }) { sat ->
@@ -203,12 +240,12 @@ fun SatsScreen(viewModel: ScannerViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("${sat.constellation} · SVID ${sat.id}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("EL ${sat.elevation.toInt()}° · AZ ${sat.azimuth.toInt()}°", color = TextMuted, fontSize = 10.sp)
+                        Text("${sat.constellation} · SVID ${sat.id}", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("EL ${sat.elevation.toInt()}° · AZ ${sat.azimuth.toInt()}°", color = TextMuted, fontSize = 13.sp)
                     }
-                    Text(String.format(java.util.Locale.US, "%.1f dB-Hz", sat.cn0), color = SatColor, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(String.format(java.util.Locale.US, "%.1f dB-Hz", sat.cn0), color = SatColor, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (sat.usedInFix) "FIX" else "VIEW", color = if (sat.usedInFix) SuccessColor else TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(if (sat.usedInFix) "FIX" else "VIEW", color = if (sat.usedInFix) SuccessColor else TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -238,9 +275,9 @@ fun SatsScreen(viewModel: ScannerViewModel) {
 @Composable
 private fun SatelliteDetail(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = TextMuted, fontSize = 11.sp)
+        Text(label, color = TextMuted, fontSize = 13.sp)
         Spacer(Modifier.width(10.dp))
-        Text(value, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 

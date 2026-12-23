@@ -16,6 +16,12 @@ Baseline reviewed on 23 December 2026 — `feat/radio-subsystems-architecture-v1
 | Firmware | Capacity defaulted to a prior board, ZIP inflation was unbounded, and the ROM path used stub-style response sizing and block padding. | Require a known profile and reported capacity, bound decompression and verify CRC and partition layout, require confirmation, use the classic ROM SPI setup, 1 KiB blocks and four-byte status. |
 | Console and guide | Console output stopped following after the line cap. No standalone assistant. | Bounded console, follow switch, built-in answers and optional device-local model. No automated actions. |
 
+## Dependency and test review
+
+The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024.10.01 and compile/target API 35. Kotlin sources and tests now share the same package root. The unused Google Play location library was removed. The map still depends on archived osmdroid 6.1.20. Evaluate a maintained replacement with reference screenshots before switching. USB support uses usb-serial-for-android 3.10.0 from JitPack. LiteRT-LM 0.16.1 adds native libraries to the APK. Check architecture support, file size, native page alignment and runtime memory on target devices before release.
+
+The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
+
 ## Verification and remaining work
 
 Use the build, firmware and emulator workflow results for the exact revision being evaluated. Compiling a target cannot establish physical compatibility. Do not distribute an unsigned build as a production release.

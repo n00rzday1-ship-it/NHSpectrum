@@ -1,68 +1,27 @@
-# NHSpectrum USB Companion Protocol v1
+# NHSpectrum USB protocol v1
 
-## Supported first profile
+The Android client lists USB devices without opening them. Select the intended serial device in Hardware. If Android grants access the client opens the first port on that selected device at 115200 baud, 8 data bits, no parity and one stop bit. Driver recognition alone conveys no firmware identity.
 
-Supported hardware profiles are separate: (1) ESP32-S3 passive companion using native USB CDC or supported USB-UART; (2) ESP32-WROOM-32 DevKit with CH340 USB-UART using the dedicated `firmware/esp32_nhspectrum_wroom32` PlatformIO target. Both use 115200 8-N-1 and protocol v1. The WROOM profile reports only the capabilities it implements. It does not claim 5/6 GHz Wi-Fi, calibrated spectrum power, BLE scanning, or packet injection.
+## Framing
 
-## Serial transport
+Android writes short ASCII command lines terminated by LF. A session begins with the literal command `hello`. The board returns one UTF-8 JSON object per line. The Android reader buffers split reads, ignores CR, and discards an overlong line through LF. The maximum line is 4,096 bytes.
 
-- 115200 baud, 8 data bits, no parity, 1 stop bit.
-- UTF-8 newline-delimited JSON (one complete envelope per line).
-- Maximum accepted line: 4096 bytes.
-- App sends: `{"v":1,"type":"hello","app":"NHSpectrum"}`
-- Firmware replies with hello_ack, firmware version, chip, supported capabilities and a unique boot ID.
-- Heartbeat: every 5 seconds.
-- Telemetry envelopes include monotonically increasing seq and device uptime_ms.
-- Unknown versions, malformed JSON, oversized lines, stale sequence numbers and unknown event types are rejected and logged.
-
-## Envelope
+An illustrative diagnostics response follows.
 
 ```json
-{
-  "v": 1,
-  "type": "hello_ack",
-  "seq": 1,
-  "uptime_ms": 1200,
-  "firmware": "nhspectrum-passive-1.0.0",
-  "chip": "ESP32-S3",
-  "capabilities": [
-    "wifi.scan.passive",
-    "wifi.management.deauth.observe",
-    "ble.scan.advertisements"
-  ]
-}
+{"v":1,"type":"hello_ack","seq":1,"uptime_ms":251,"firmware":"huntware-wroom32-health-1.0.0","chip":"ESP32-WROOM-32","flash_size_bytes":2097152,"capabilities":["status","self_test"]}
 ```
 
-## Event types
+- `hello_ack` reports the build profile. Matching the chip and firmware family enables the known protocol. This is self-reporting and supplies no cryptographic identity.
+- `status` reports uptime, free heap and firmware-specific state. The WROOM health profile sends it every five seconds. Use the status button to request it manually. After 18 seconds without a status or hello the Android client drops the profile. Request hello again to re-identify it.
+- `self_test` returns a boolean, heap and module status. The health profile checks available memory and flash reporting only. It never starts a radio.
+- The older WROOM and S3 profiles use additional message types. The console distinguishes explicitly marked simulation messages. USB observations stay separate from Android's measurements and route data.
+- Sequence numbers and device uptime are diagnostic. A board reboot can reset both. No cross-device clock alignment, replay protection or authenticated heartbeat is provided.
 
-### wifi_ap
+## Updates
 
-Fields: ssid (may be empty), bssid, channel, frequency_mhz, rssi_dbm, security_hint, observed_at_ms.
+The Android updater is limited to recognized classic ESP32-WROOM-32 profiles reporting 2 MiB or 4 MiB flash. A profile is a build target. Verify the physical module and flash capacity independently. The S3 and unknown or older firmware without capacity are blocked.
 
-### wifi_management_event
+Use only approved packages for that exact target. The ZIP must contain a bootloader, partition table and application image. The client bounds input, checks entries, reported capacity, image headers, chip ID, flash layout and application slot. The user must confirm sector erasure before the client can write. A checksum confirms transferred bytes only. It cannot prove a trusted source or a successful application boot.
 
-Fields: subtype (DEAUTH or DISASSOC only), transmitter, receiver, bssid, reason_code, channel, rssi_dbm, observed_at_ms. This is a passive observation. Firmware must not transmit frames.
-
-### ble_advertisement
-
-Fields: address (may be randomized), address_type, rssi_dbm, manufacturer_id (optional), manufacturer_data_hex (bounded), service_uuids, connectable, observed_at_ms. Do not claim a permanent device identity from a rotating address.
-
-### channel_observation
-
-Fields: channel, frequency_mhz, ap_count, strongest_rssi_dbm, sample_window_ms. This is channel observation density, not calibrated spectrum amplitude/noise floor.
-
-### status
-
-Fields: wifi_channel, wifi_scan_state, dropped_events, free_heap_bytes, temperature_c (only if sensor exists). BLE status is included only by firmware profiles that actually implement BLE scanning.
-
-### lab_simulation
-
-Fields: simulated=true, test, detail. This envelope is generated locally by the firmware for exercising the Android alert/display pipeline. It is never an RF observation and must always be labelled SIMULATED in the app.
-
-## Trust model
-
-- Firmware is untrusted input. Validate all lengths, enum values, MAC formatting, numeric ranges and rate limits in Android.
-- No command exists for transmit, deauth, injection, jamming, handshake capture or PMKID capture.
-- Supported app commands depend on the advertised profile. WROOM v1: `hello`, `help`, `status`, `self_test`, `scan_start_passive`, `scan_stop`, `set_channel 1..13`, and `lab_run_tests` / `lab_simulate_*` synthetic tests. Synthetic lab commands do not transmit radio packets.
-- The app must show the actual chip and firmware capability profile; USB VID/PID alone is not sufficient.
-- ESP32-S3 and ESP32-WROOM-32 Wi-Fi are 2.4 GHz only. WROOM BLE scanning is not advertised in this first profile. A different board requires a separate verified profile.
+The Android path has no full-flash erase mode, backup or automatic recovery. A power loss can leave an unbootable board. The existing standalone desktop scripts perform a full erase after confirmation and are separate from the Android workflow. Use a spare device with a known recovery process for validation.

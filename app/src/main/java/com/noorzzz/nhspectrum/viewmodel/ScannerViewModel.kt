@@ -354,10 +354,20 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             addTerminalLine("ERROR: unknown command. Type /help.")
             return
         }
+        if (esp32.profile.value?.firmware?.startsWith("huntware-wroom32-health-") == true &&
+            firmwareCommand !in setOf("hello", "self_test", "status")) {
+            addTerminalLine("Diagnostics firmware · only hello, status and self-test are supported.")
+            return
+        }
         if (!esp32.send(firmwareCommand)) addTerminalLine("ERROR: USB write failed.")
     }
 
     private fun printHelp() {
+        if (esp32.profile.value?.firmware?.startsWith("huntware-wroom32-health-") == true) {
+            addTerminalLine("Diagnostics firmware · radio off")
+            addTerminalLine("Commands · hello, status, self-test, about, clear")
+            return
+        }
         listOf(
             "SECTION|HUNTWARE // COMMAND REFERENCE",
             "SECTION|LOCAL COMMANDS · work without ESP32",
@@ -402,6 +412,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val selected = token.toIntOrNull()?.let { devices.getOrNull(it - 1) }
             ?: devices.firstOrNull { it.bssid.equals(token, true) || it.id.equals(token, true) }
         if (selected == null) {
+            _selectedEspDevice.value = null
             addTerminalLine("No matching observed device. Use 'devices' to list valid indexes/BSSIDs.")
             return
         }
@@ -421,10 +432,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         addTerminalLine("Last firmware uptime: ${device.lastSeenUptimeMs} ms")
         addTerminalLine("Observation only · signal strength is not a calibrated distance estimate.")
     }
-
-    // Compatibility entry points used by the existing FIELD HARDWARE screen.
-    fun requestDeviceStatus() = sendCommand("status")
-    fun requestPassiveApScan() = sendCommand("scan start")
 
     private fun handleEspLine(line: String) {
         if (!line.startsWith("{")) {
@@ -446,7 +453,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 addTerminalLine("[SELF-CHECK] " + if (passed) "PASS" else "CHECK REQUIRED")
                 addTerminalLine("Radio: ${json.optString("wifi", "unknown")} · queue: ${json.optString("queue", "unknown")} · heap: ${json.optString("free_heap_bytes", "—")} bytes")
             }
-            "status" -> addTerminalLine(
+            "status" -> if (esp32.profile.value?.firmware?.startsWith("huntware-wroom32-health-") == true) {
+                addTerminalLine("HEALTH · radios off · heap ${json.optString("free_heap_bytes","—")} bytes · uptime ${json.optString("uptime_ms","—")} ms")
+            } else addTerminalLine(
                 "STATUS · monitor ${json.optString("wifi_scan_state")} · CH ${json.optString("wifi_channel", "—")} · AP events ${json.optString("aps_seen", "—")} · deauth observed ${json.optString("deauth_events", "—")} · disassoc observed ${json.optString("disassoc_events", "—")} · dropped ${json.optString("dropped_events", "—")}"
             )
             "wifi_ap_observation" -> {
