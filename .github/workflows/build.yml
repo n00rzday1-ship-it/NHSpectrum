@@ -22,15 +22,15 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: gradle
-      - name: Install Android SDK Platform 36
+      - name: Install Android SDK Platform 35
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Unit tests, Android lint and complete APK
         run: |
-          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
           test -s app/build/outputs/apk/debug/app-debug.apk
           APK_SIZE=$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)
           echo "Complete NHSpectrum APK built: $APK_SIZE bytes"
@@ -50,3 +50,18 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 90
           if-no-files-found: error
+
+      - name: Upload unsigned release candidate for owner signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: NHSpectrum-Unsigned-${{ github.run_number }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NHSpectrum-Tests-${{ github.run_number }}
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
