@@ -7,7 +7,9 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.content.ContextCompat
-import com.noorzzz.nhspectrum.data.models.ScanSnapshot
+import com.noorzzz.nhspectrum.data.models.MeasurementTime
+import com.noorzzz.nhspectrum.data.wardrive.RadioCounts
+import com.noorzzz.nhspectrum.app.FieldSettings
 import com.noorzzz.nhspectrum.data.repo.ScannerRepository
 import com.noorzzz.nhspectrum.hardware.Esp32Bridge
 import com.noorzzz.nhspectrum.data.wardrive.WardriveRecorder
@@ -44,8 +46,32 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val wardriveState: StateFlow<WardriveSessionState> = wardrive.state
     val bleStatus: StateFlow<String> = repo.bleStatus
 
-    private val _snapshot = MutableStateFlow(ScanSnapshot())
-    val snapshot: StateFlow<ScanSnapshot> = _snapshot.asStateFlow()
+    val snapshot = repo.snapshot
+    val wifiStatus = repo.wifiStatus
+    val cellStatus = repo.cellStatus
+    val history = repo.history
+    val storageError = wardrive.storageError
+    private val _running = MutableStateFlow(false)
+    val running = _running.asStateFlow()
+    private val _settings = MutableStateFlow(FieldSettings.load(application))
+    val settings = _settings.asStateFlow()
+
+    fun configure(next: FieldSettings) {
+        val old = _settings.value
+        if (old.wifi != next.wifi || old.bluetooth != next.bluetooth ||
+            old.cellular != next.cellular || old.economy != next.economy) stopScanning()
+        _settings.value = next
+        next.save(getApplication())
+    }
+
+    fun clearReadings() {
+        stopScanning()
+        repo.clearHistory()
+        _terminalLines.value = listOf("Local history cleared")
+        _espDevices.value = emptyList()
+        _selectedEspDevice.value = null
+    }
+
     private val _espConnected = MutableStateFlow(false)
     val espConnected: StateFlow<Boolean> = _espConnected.asStateFlow()
     val espConnecting: StateFlow<Boolean> = esp32.isConnecting
@@ -72,12 +98,6 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val firmwareStage: StateFlow<String> = _firmwareStage.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            repo.snapshot.collect { current ->
-                _snapshot.value = current
-                wardrive.recordSnapshot(current)
-            }
-        }
         viewModelScope.launch { esp32.isConnected.collect { _espConnected.value = it } }
         viewModelScope.launch {
             esp32.incoming.collect { line -> handleEspLine(line) }
@@ -97,34 +117,54 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun startScanning() {
-        repo.registerWifiReceiver()
-        repo.startBleScan()
-        scanJob?.cancel()
+        val config = _settings.value
+        if (_running.value || !(config.wifi || config.bluetooth || config.cellular)) return
+        _running.value = true
+        if (config.wifi) repo.registerWifiReceiver()
         scanJob = viewModelScope.launch {
+            val period = if (config.economy) 60 else 30
             while (isActive) {
-                repo.startWifiScan()
-                repo.startBleScan()
-                repo.scanCell()
-                delay(30_000)
+                if (config.wifi) repo.startWifiScan()
+                if (config.bluetooth) repo.startBleScan()
+                if (config.cellular) repo.scanCell()
+                repeat(period) {
+                    delay(1000)
+                    repo.expire()
+                }
             }
         }
     }
 
     fun stopScanning() {
         scanJob?.cancel()
-        repo.unregisterWifiReceiver()
-        repo.stopBleScan()
+        scanJob = null
+        _running.value = false
+        repo.pause()
+    }
+
+    fun background() {
+        stopScanning()
+        wardrive.stop()
+    }
+
+    private fun countsAt(timestamp: Long): RadioCounts? {
+        if (!running.value) return null
+        val data = snapshot.value
+        fun close(time: Long) = time > 0 && kotlin.math.abs(time - timestamp) <= 5_000L
+        val counts = RadioCounts(data.wifi.count { close(it.lastSeen) }, data.ble.count { close(it.lastSeen) },
+            data.cell.count { close(it.lastSeen) })
+        return counts.takeIf { it.wifi + it.ble + it.cell > 0 }
     }
 
     fun startWardriving(latitude: Double, longitude: Double, accuracyMeters: Float, timestamp: Long): Boolean {
         val app = getApplication<Application>()
         val fineGranted = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fineGranted || !latitude.isFinite() || !longitude.isFinite() ||
-            !accuracyMeters.isFinite() || accuracyMeters <= 0f || accuracyMeters > 25f || timestamp <= 0L
+        if (!fineGranted || latitude !in -90.0..90.0 || longitude !in -180.0..180.0 ||
+            !accuracyMeters.isFinite() || accuracyMeters <= 0f || accuracyMeters > 25f || !MeasurementTime.recent(timestamp, System.currentTimeMillis(), 10_000)
         ) return false
         if (wardrive.state.value.isRecording) return true
         wardrive.start()
-        wardrive.updateFix(latitude, longitude, accuracyMeters, timestamp)
+        wardrive.updateFix(latitude, longitude, accuracyMeters, timestamp, counts = countsAt(timestamp))
         return true
     }
 
@@ -134,7 +174,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun updateWardriveLocation(
         latitude: Double, longitude: Double, accuracyMeters: Float, timestamp: Long,
         speedMetersPerSecond: Float? = null, speedAccuracyMetersPerSecond: Float? = null
-    ) = wardrive.updateFix(latitude, longitude, accuracyMeters, timestamp, speedMetersPerSecond, speedAccuracyMetersPerSecond)
+    ) {
+        if (wardrive.state.value.isRecording && MeasurementTime.recent(timestamp, System.currentTimeMillis(), 10_000))
+            wardrive.updateFix(latitude, longitude, accuracyMeters, timestamp, speedMetersPerSecond,
+                speedAccuracyMetersPerSecond, countsAt(timestamp))
+    }
 
     fun exportWardriveGeoJson(): String = wardrive.exportGeoJson()
 
@@ -425,7 +469,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
-        stopScanning()
+        background()
+        wardrive.close()
         esp32.release()
         super.onCleared()
     }

@@ -12,6 +12,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.horizontalScroll
+import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -40,7 +43,8 @@ private data class LanguageOption(val tag: String, val label: String)
 private data class AccentOption(val name: String, val color: Color)
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(vm: ScannerViewModel) {
+    val config by vm.settings.collectAsState()
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nhspectrum_prefs", 0) }
     val scope = rememberCoroutineScope()
@@ -85,7 +89,7 @@ fun SettingsScreen() {
     var languageMenu by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
-    var locatorSound by remember { mutableStateOf(prefs.getBoolean("locator_sound", true)) }
+
 
     LaunchedEffect(Unit) {
         accents.firstOrNull { it.name == accentName }?.let { setAccentColor(it.color) }
@@ -96,8 +100,21 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(stringResource(R.string.settings_title), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        Text(stringResource(R.string.settings_intro), color = TextMuted, fontSize = 11.sp)
+        Text(stringResource(R.string.settings_intro), color = TextMuted, fontSize = 14.sp)
 
+        SettingsSection("Scan sources") {
+            Text("Changes to scan sources or interval pause scanning. Start again to apply. Backgrounding stops both phone scans and recording.", color = TextDim, fontSize = 13.sp)
+            Choice("Wi-Fi", config.wifi) { vm.configure(config.copy(wifi = it)) }
+            Choice("Bluetooth LE", config.bluetooth) { vm.configure(config.copy(bluetooth = it)) }
+            Choice("Cellular · phone permission", config.cellular) { vm.configure(config.copy(cellular = it)) }
+            Choice("Battery saver · 60 s Wi-Fi and modem interval", config.economy) { vm.configure(config.copy(economy = it)) }
+        }
+        SettingsSection("Map and display") {
+            Choice("Use cached map tiles only", config.offlineMap) { vm.configure(config.copy(offlineMap = it)) }
+            Choice("Show receiver sample counts", config.showDensity) { vm.configure(config.copy(showDensity = it)) }
+            Choice("Refresh radar age every 5 s", config.quietDisplay) { vm.configure(config.copy(quietDisplay = it)) }
+            Text("Online tiles disclose the viewed area to OpenStreetMap. Offline mode uses available cached tiles.", fontSize = 13.sp, color = TextDim)
+        }
         SettingsSection(stringResource(R.string.settings_language)) {
             Box {
                 SettingsRow(stringResource(R.string.settings_app_language), languages.firstOrNull { it.tag == language }?.label ?: "English",
@@ -116,12 +133,12 @@ fun SettingsScreen() {
                     }
                 }
             }
-            Text(stringResource(R.string.settings_language_help), color = TextMuted, fontSize = 10.sp)
+            Text(stringResource(R.string.settings_language_help), color = TextMuted, fontSize = 13.sp)
         }
 
         SettingsSection(stringResource(R.string.settings_accent)) {
-            Text(stringResource(R.string.settings_accent_desc), color = TextMuted, fontSize = 10.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.settings_accent_desc), color = TextMuted, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 accents.forEach { option ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.clickable {
@@ -132,24 +149,23 @@ fun SettingsScreen() {
                         Box(Modifier.size(34.dp).clip(CircleShape).background(option.color)
                             .border(if (accentName == option.name) 3.dp else 1.dp,
                                 if (accentName == option.name) TextPrimary else Border, CircleShape))
-                        Text(option.name, color = if (accentName == option.name) TextPrimary else TextMuted, fontSize = 8.sp)
+                        Text(option.name, color = if (accentName == option.name) TextPrimary else TextMuted, fontSize = 11.sp)
                     }
                 }
             }
         }
 
-        SettingsSection(stringResource(R.string.settings_locator)) {
-            SettingsRow(stringResource(R.string.settings_locator_sound), if (locatorSound) stringResource(R.string.settings_locator_on) else stringResource(R.string.settings_locator_muted),
-                Modifier.clickable {
-                    locatorSound = !locatorSound
-                    prefs.edit().putBoolean("locator_sound", locatorSound).apply()
-                })
-            Text(stringResource(R.string.settings_locator_help), color = TextMuted, fontSize = 10.sp)
-        }
-
         SettingsSection(stringResource(R.string.settings_privacy)) {
+            TextButton(onClick = {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + context.packageName)))
+            }) { Text("Manage Android permissions") }
+            TextButton(onClick = { vm.clearReadings()
+                Toast.makeText(context, "Scans paused and memory cleared", Toast.LENGTH_SHORT).show()
+            }) { Text("Pause and clear readings, history and console") }
+            Text("Use Map to delete the saved route. Clearing memory leaves exported files in place.", color = TextDim, fontSize = 13.sp)
             SettingsRow(stringResource(R.string.settings_disclaimer), stringResource(R.string.settings_view), Modifier.clickable { showDisclaimer = true })
-            Text(stringResource(R.string.settings_privacy_help), color = TextMuted, fontSize = 10.sp)
+            Text(stringResource(R.string.settings_privacy_help), color = TextMuted, fontSize = 13.sp)
         }
 
         SettingsSection("Diagnostics") {
@@ -158,7 +174,7 @@ fun SettingsScreen() {
                 if (report.exists()) crashLogLauncher.launch("NHSpectrum-crash-log.txt")
                 else Toast.makeText(context, "No crash report saved", Toast.LENGTH_SHORT).show()
             })
-            Text("If a screen closes unexpectedly, export this report and share it for diagnosis.", color = TextMuted, fontSize = 10.sp)
+            Text("If a screen closes unexpectedly, export this report and share it for diagnosis.", color = TextMuted, fontSize = 13.sp)
         }
 
         SettingsSection(stringResource(R.string.settings_about)) {
@@ -179,7 +195,7 @@ fun SettingsScreen() {
             text = {
                 Text(
                     stringResource(R.string.settings_disclaimer_text),
-                    color = TextDim, fontSize = 11.sp
+                    color = TextDim, fontSize = 14.sp
                 )
             },
             confirmButton = { TextButton(onClick = { showDisclaimer = false }) { Text(stringResource(R.string.settings_disclaimer_confirm), color = Accent) } }
@@ -190,7 +206,7 @@ fun SettingsScreen() {
             onDismissRequest = { showAbout = false },
             containerColor = Panel,
             title = { Text("NHSpectrum", color = Accent, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.settings_about_text), color = TextDim, fontSize = 11.sp) },
+            text = { Text(stringResource(R.string.settings_about_text), color = TextDim, fontSize = 14.sp) },
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text(stringResource(R.string.close), color = Accent) } }
         )
     }
@@ -205,7 +221,7 @@ private fun SettingsSection(title: String, sectionContent: @Composable ColumnSco
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = {
-            Text(title, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
+            Text(title, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
             sectionContent(this)
         }
     )
@@ -215,7 +231,15 @@ private fun SettingsSection(title: String, sectionContent: @Composable ColumnSco
 private fun SettingsRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(Modifier.fillMaxWidth().then(modifier), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextPrimary, fontSize = 11.sp)
-        Text(value, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun Choice(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = TextPrimary, modifier = Modifier.weight(1f), fontSize = 14.sp)
+        Switch(checked = value, onCheckedChange = change)
     }
 }

@@ -1,135 +1,127 @@
 package com.noorzzz.nhspectrum.ui.screens
 
-import com.noorzzz.nhspectrum.R
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import com.noorzzz.nhspectrum.R
 import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
-fun MainShell(viewModel: ScannerViewModel, initialTab: Int = 0) {
-    var currentTab by remember { mutableStateOf(initialTab.coerceIn(0, 6)) }
-
-    val scanSnapshot by viewModel.snapshot.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    LaunchedEffect(Unit) { viewModel.startScanning() }
-
-    LaunchedEffect(scanSnapshot.wifi.size, scanSnapshot.ble.size, scanSnapshot.cell.size, scanSnapshot.drones.size) {
-        postScanStatusNotification(
-            context,
-            scanSnapshot.wifi.size,
-            scanSnapshot.ble.size,
-            scanSnapshot.cell.size,
-            scanSnapshot.drones.size
-        )
+fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phase by lifecycle.currentStateAsState()
+    val active = phase.isAtLeast(Lifecycle.State.STARTED)
+    val config by vm.settings.collectAsStateWithLifecycle()
+    val running by vm.running.collectAsStateWithLifecycle()
+    val session by vm.wardriveState.collectAsStateWithLifecycle()
+    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vm.startScanning()
     }
-
-    Column(
-        modifier = Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.systemBars)
-    ) {
-        Box(modifier = Modifier.weight(1f)) {
-            MapScreen(viewModel = viewModel, visible = currentTab == 2)
-            when (currentTab) {
-                0 -> RadarScreen(viewModel)
-                1 -> ScannerScreen(viewModel)
-                3 -> SatsScreen(viewModel)
-                4 -> OpsScreen(viewModel)
-                5 -> TerminalScreen(viewModel)
-                6 -> SettingsScreen()
+    fun start() {
+        val needs = buildList {
+            if (config.wifi || config.cellular || (config.bluetooth && Build.VERSION.SDK_INT < 31)) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (config.cellular) add(Manifest.permission.READ_PHONE_STATE)
+            if (config.bluetooth && Build.VERSION.SDK_INT >= 31) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().background(Panel).padding(vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            NavItem("◎", stringResource(R.string.nav_radar), currentTab == 0) { currentTab = 0 }
-            NavItem("⌁", stringResource(R.string.nav_scan), currentTab == 1) { currentTab = 1 }
-            NavItem("🗺", stringResource(R.string.nav_map), currentTab == 2) { currentTab = 2 }
-            NavItem("🛰", stringResource(R.string.nav_sats), currentTab == 3) { currentTab = 3 }
-            NavItem("⌘", stringResource(R.string.nav_ops), currentTab == 4) { currentTab = 4 }
-            NavItem(">_", stringResource(R.string.nav_term), currentTab == 5) { currentTab = 5 }
-            NavItem("⚙", stringResource(R.string.nav_settings), currentTab == 6) { currentTab = 6 }
+        if (needs.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
+            permissionRequest.launch(needs.toTypedArray())
+        else vm.startScanning()
+    }
+    LaunchedEffect(usbEvent) {
+        if (usbEvent > 0) { page = 3; consumeUsb() }
+    }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) vm.background()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    BackHandler(page != 0) { page = if (page > 4) 4 else 0 }
+    val names = listOf("Overview", stringResource(R.string.nav_scan), stringResource(R.string.nav_map),
+        "Hardware", "More", "Console", stringResource(R.string.nav_sats), stringResource(R.string.nav_settings), "Field guide")
+    val icons = listOf(Icons.Outlined.Radar, Icons.Outlined.BarChart, Icons.Outlined.Map,
+        Icons.Outlined.Usb, Icons.Outlined.MoreHoriz)
+    Column(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NH  /  SPECTRUM", color = Accent, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text(names[page], fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            }
+            if (session.isRecording && page != 2) TextButton(onClick = { page = 2 }) { Text("● GPS", color = WarningColor) }
+            if (running) OutlinedButton(onClick = vm::stopScanning) { Text("Pause") }
+            else Button(onClick = { start() }, enabled = config.wifi || config.bluetooth || config.cellular) {
+                Text("Start scan")
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (active && (page == 2 || session.isRecording)) MapScreen(vm, page == 2)
+            when (page) {
+                0 -> RadarScreen(vm)
+                1 -> ScannerScreen(vm)
+                3 -> OpsScreen(vm) { page = 5 }
+                4 -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    listOf("USB messages and firmware", "Satellite sky view", "Preferences and data",
+                        "Offline questions and answers").forEachIndexed { i, detail ->
+                        Surface(onClick = { page = 5+i }, shape = MaterialTheme.shapes.large, color = Panel,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp)) {
+                                Text(names[i+5], fontWeight = FontWeight.SemiBold, color = Accent)
+                                Text(detail, color = TextDim, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+                5 -> TerminalScreen(vm)
+                6 -> if (active) SatsScreen(vm)
+                7 -> SettingsScreen(vm)
+                8 -> GuideScreen(vm)
+            }
+        }
+        NavigationBar(containerColor = Panel, windowInsets = WindowInsets(0,0,0,0)) {
+            icons.forEachIndexed { i, icon ->
+                NavigationBarItem(selected = page.coerceAtMost(4) == i, onClick = { page = i },
+                    icon = { Icon(icon, contentDescription = names[i]) },
+                    label = { Text(names[i], maxLines = 1, fontSize = 11.sp) },
+                    colors = NavigationBarItemDefaults.colors(indicatorColor = Accent.copy(alpha = .16f),
+                        selectedIconColor = Accent, selectedTextColor = Accent,
+                        unselectedIconColor = TextDim, unselectedTextColor = TextDim))
+            }
         }
     }
-}
-
-@Composable
-private fun NavItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick() }
-            .padding(horizontal = 3.dp, vertical = 4.dp)
-    ) {
-        Text(icon, fontSize = 15.sp, color = if (selected) Accent else TextMuted)
-        Spacer(Modifier.height(2.dp))
-        Text(label, fontSize = 8.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.35.sp, color = if (selected) Accent else TextMuted)
-    }
-}
-
-
-private fun postScanStatusNotification(
-    context: android.content.Context,
-    wifi: Int,
-    ble: Int,
-    cell: Int,
-    drones: Int
-) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    ) return
-
-    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val channelId = "nhspectrum_scan_status"
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-        manager.getNotificationChannel(channelId) == null
-    ) {
-        manager.createNotificationChannel(
-            NotificationChannel(channelId, "NHSpectrum scan status", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Passive Wi-Fi, Bluetooth and cellular observation counts"
-                setShowBadge(false)
-            }
-        )
-    }
-
-    val notification = NotificationCompat.Builder(context, channelId)
-        .setSmallIcon(R.drawable.logo)
-        .setContentTitle("NHSpectrum · RF monitor")
-        .setContentText("Wi-Fi $wifi  ·  BLE $ble  ·  Cell $cell  ·  Drone $drones")
-        .setStyle(
-            NotificationCompat.BigTextStyle().bigText(
-                "Current observations\nWi-Fi access points: $wifi\nBluetooth LE devices: $ble\nCellular observations: $cell\nRemote ID aircraft: $drones"
-            )
-        )
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setSilent(true)
-        .setCategory(NotificationCompat.CATEGORY_SERVICE)
-        .build()
-    manager.notify(4107, notification)
 }

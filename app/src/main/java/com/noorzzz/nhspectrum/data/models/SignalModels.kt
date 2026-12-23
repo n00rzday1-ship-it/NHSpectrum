@@ -10,7 +10,7 @@ data class WifiSignal(
     val band: String,
     val security: String,
     val vendor: String = "Unknown",
-    val isEvilTwin: Boolean = false,
+    val ciphers: String = "Not reported",
     val lastSeen: Long = System.currentTimeMillis(),
     val channelWidthMhz: Int? = null
 )
@@ -45,14 +45,8 @@ data class CellSignal(
 data class DroneSignal(
     val id: String,
     val model: String,
-    val serial: String,
     val rssi: Int,
-    val altitude: Double? = null,
-    val lastSeen: Long = System.currentTimeMillis(),
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val operatorLatitude: Double? = null,
-    val operatorLongitude: Double? = null
+    val lastSeen: Long
 )
 
 data class ScanSnapshot(
@@ -61,7 +55,3 @@ data class ScanSnapshot(
     val cell: List<CellSignal> = emptyList(),
     val drones: List<DroneSignal> = emptyList()
 )
-
-enum class AttackType {
-    DEAUTH, BEACON, EVIL_TWIN, PROBE, HANDSHAKE, JAM, STOP
-}

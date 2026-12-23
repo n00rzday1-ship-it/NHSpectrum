@@ -17,13 +17,13 @@ fun setAccentColor(color: Color) {
 }
 
 val AccentGlow = Color(0x5520D6B2)
-val Bg = Color(0xFF070D10)
-val Panel = Color(0xFF0D171B)
-val Panel2 = Color(0xFF122127)
-val Border = Color(0xFF20363A)
+val Bg = Color(0xFF080F19)
+val Panel = Color(0xFF111D2B)
+val Panel2 = Color(0xFF192B3C)
+val Border = Color(0xFF2C4053)
 val TextPrimary = Color(0xFFE7F3F1)
-val TextDim = Color(0xFF9AB0AD)
-val TextMuted = Color(0xFF637B78)
+val TextDim = Color(0xFFB3C6D4)
+val TextMuted = Color(0xFF96ACB0)
 
 val WifiColor = Color(0xFF36C9E8)
 val BleColor = Color(0xFFFFB86B)
@@ -41,7 +41,7 @@ fun NHSpectrumTheme(
 ) {
     val colors = darkColorScheme(
         primary = Accent,
-        onPrimary = Color(0xFF00231D),
+        onPrimary = Bg,
         secondary = WifiColor,
         onSecondary = Color(0xFF00212A),
         background = Bg,

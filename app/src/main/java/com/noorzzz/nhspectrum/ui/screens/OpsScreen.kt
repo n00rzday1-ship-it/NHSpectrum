@@ -8,6 +8,8 @@ import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,7 +27,7 @@ import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
-fun OpsScreen(viewModel: ScannerViewModel) {
+fun OpsScreen(viewModel: ScannerViewModel, openConsole: () -> Unit) {
     val context = LocalContext.current
     val connected by viewModel.espConnected.collectAsState()
     val snapshot by viewModel.snapshot.collectAsState()
@@ -53,10 +55,11 @@ fun OpsScreen(viewModel: ScannerViewModel) {
             .getOrDefault("Unknown")
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("FIELD HARDWARE", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text("Local capability and permission diagnostics · read-only", color = TextMuted, fontSize = 10.sp)
 
+        DiagnosticCard("USB console and firmware", "Open local hardware diagnostics", openConsole)
         OpsSection("DEVICE") {
             DiagnosticRow("Device", model)
             DiagnosticRow("Android", "API " + api)

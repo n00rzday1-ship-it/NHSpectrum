@@ -28,7 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +63,13 @@ private const val MAP_TAG = "NHSpectrum.Map"
 fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
     val context = LocalContext.current
     val wardrive by viewModel.wardriveState.collectAsState()
-    val snapshot by viewModel.snapshot.collectAsState()
+    val config by viewModel.settings.collectAsState()
+    val storageError by viewModel.storageError.collectAsState()
+    var confirmClear by remember { mutableStateOf(false) }
+    var permissionRefresh by remember { mutableIntStateOf(0) }
+    val requestGps = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permissionRefresh++
+    }
     val scope = rememberCoroutineScope()
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
@@ -75,8 +81,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
 
     var hasFix by remember { mutableStateOf(false) }
     var accuracy by remember { mutableFloatStateOf(0f) }
-    var speedKmh by remember { mutableFloatStateOf(0f) }
-    var bearingDegrees by remember { mutableFloatStateOf(Float.NaN) }
     var fixAgeSeconds by remember { mutableIntStateOf(0) }
     var elapsedRecordingSeconds by remember { mutableLongStateOf(0L) }
     var lastFixElapsedNanos by remember { mutableLongStateOf(0L) }
@@ -95,10 +99,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         ActivityResultContracts.CreateDocument("application/geo+json")
     ) { uri ->
         if (uri != null) {
-            val json = viewModel.exportWardriveGeoJson()
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
+                        val json = viewModel.exportWardriveGeoJson()
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
                             ?: error("Unable to open export destination")
                     }.isSuccess
@@ -161,13 +165,11 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                     fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0
                 ) return
                 val ageNanos = SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos
-                if (ageNanos < 0L || ageNanos > 15_000_000_000L) return
+                if (ageNanos !in 0L..9_999_999_999L || fix.elapsedRealtimeNanos <= lastFixElapsedNanos) return
 
                 latitude = fix.latitude
                 longitude = fix.longitude
                 accuracy = fix.accuracy
-                speedKmh = if (fix.hasSpeed() && fix.speed.isFinite()) (fix.speed * 3.6f).coerceAtLeast(0f) else 0f
-                bearingDegrees = if (fix.hasBearing() && fix.bearing.isFinite()) fix.bearing else Float.NaN
                 lastFixElapsedNanos = fix.elapsedRealtimeNanos
                 lastFixTimestampMillis = fix.time
                 fixAgeSeconds = 0
@@ -181,17 +183,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 viewModel.updateWardriveLocation(
                     fix.latitude, fix.longitude, fix.accuracy, fix.time, speedMps, speedAccuracyMps
                 )
-                // Push the just-recorded state straight into osmdroid on the GPS callback.
-                // This does not wait for Compose to recompose or for a tab transition.
-                if (viewModel.wardriveState.value.isRecording) {
-                    mapView?.let { activeMap ->
-                        activeMap.post {
-                            if (mapView === activeMap) {
-                                syncRouteOverlay(activeMap, viewModel.wardriveState.value.fixes)
-                            }
-                        }
-                    }
-                }
                 gpsStatus = when {
                     accuracy > 100f -> "GPS VERY WEAK · ±${accuracy.toInt()} m"
                     accuracy > 50f -> "GPS WEAK · ±${accuracy.toInt()} m"
@@ -201,7 +192,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
             }
 
             override fun onProviderDisabled(provider: String) {
-                if (provider == LocationManager.GPS_PROVIDER) gpsStatus = "GPS DISABLED · ENABLE DEVICE LOCATION"
+                if (provider == LocationManager.GPS_PROVIDER) { hasFix = false; gpsStatus = "GPS disabled" }
             }
 
             override fun onProviderEnabled(provider: String) {
@@ -212,9 +203,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
 
     // For wardriving, use fresh satellite GPS measurements rather than a cached
     // fused/network location which can remain nearly stationary during movement.
-    DisposableEffect(context, locationManager, locationListener) {
+    DisposableEffect(context, locationManager, locationListener, permissionRefresh) {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         var registered = false
         try {
             if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
@@ -227,12 +217,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 if (last != null) locationListener.onLocationChanged(last)
             } else if (fine) {
                 gpsStatus = "GPS DISABLED · ENABLE DEVICE LOCATION"
-            } else if (coarse && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER, 3000L, 0f, locationListener, context.mainLooper
-                )
-                registered = true
-                gpsStatus = "APPROXIMATE LOCATION · ENABLE PRECISE GPS"
             } else {
                 gpsStatus = "PRECISE LOCATION PERMISSION REQUIRED"
             }
@@ -250,7 +234,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
             while (isActive) {
                 val age = (SystemClock.elapsedRealtimeNanos() - lastFixElapsedNanos).coerceAtLeast(0L)
                 fixAgeSeconds = (age / 1_000_000_000L).toInt()
-                if (fixAgeSeconds >= 10 && gpsStatus.startsWith("GPS FIX")) {
+                if (fixAgeSeconds >= 10) {
+                    hasFix = false
                     gpsStatus = "GPS STALE · NO FRESH FIX"
                 }
                 delay(1000L)
@@ -314,7 +299,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         }
     }
 
-    LaunchedEffect(mapView, hasFix, latitude, longitude) {
+    LaunchedEffect(mapView, hasFix, latitude, longitude, accuracy, visible) {
         val map = mapView ?: return@LaunchedEffect
         if (hasFix) {
             val point = GeoPoint(latitude, longitude)
@@ -332,11 +317,14 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 map.controller.setZoom(17.0)
                 map.controller.setCenter(point)
                 cameraCentered = true
-            } else if (followLocation) {
+            } else if (followLocation && visible) {
                 // Do not restart an animation on every one-second GPS update.
                 // setCenter keeps the camera locked to the accepted live fix.
                 map.controller.setCenter(point)
             }
+        } else {
+            userMarker?.let { map.overlays.remove(it) }
+            userMarker = null
         }
         map.invalidate()
     }
@@ -346,22 +334,25 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         syncRouteOverlay(map, wardrive.fixes)
     }
 
-    // Route updates are event-driven from the single GPS StateFlow and native AndroidView.update.
-    // No polling loop or tab-switch refresh is required.
-
-    LaunchedEffect(mapView, wardrive.observations) {
+    LaunchedEffect(mapView, wardrive.fixes, config.showDensity, visible) {
         val map = mapView ?: return@LaunchedEffect
         observationMarkers.forEach { map.overlays.remove(it) }
         observationMarkers.clear()
-        wardrive.observations.takeLast(250).forEach { observation ->
-            if (!observation.latitude.isFinite() || !observation.longitude.isFinite() ||
-                observation.latitude !in -90.0..90.0 || observation.longitude !in -180.0..180.0
-            ) return@forEach
+        if (config.showDensity && visible) wardrive.fixes.takeLast(80).forEach { fix ->
+            val counts = fix.counts ?: return@forEach
             val marker = Marker(map).apply {
-                position = GeoPoint(observation.latitude, observation.longitude)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                title = "${observation.type.uppercase()} · ${observation.label}"
-                snippet = "RSSI ${observation.signalDbm} dBm · GPS ±${observation.accuracyMeters.toInt()} m"
+                position = GeoPoint(fix.latitude, fix.longitude)
+                title = "Receiver sample · GPS ±${fix.accuracyMeters.toInt()} m"
+                snippet = "Wi-Fi ${counts.wifi} · BLE ${counts.ble} · cell ${counts.cell} (within 5 s)"
+                val radius = (5 + kotlin.math.sqrt((counts.wifi + counts.ble + counts.cell).toDouble()).toInt()).coerceIn(5,15)
+                val pixels = (radius * 2 * context.resources.displayMetrics.density).toInt()
+                icon = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setSize(pixels, pixels)
+                    setColor(AndroidColor.argb(160, 30, 193, 220))
+                    setStroke(2, AndroidColor.WHITE)
+                }
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             observationMarkers += marker
             map.overlays.add(marker)
@@ -376,33 +367,16 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 try {
-                    // Restore the known-good #316 osmdroid configuration first.
-                    // Keep its default cache when writable; fall back to app-private storage
-                    // only when Android/device storage makes that cache unusable.
                     val configuration = Configuration.getInstance()
                     configuration.load(ctx, androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx))
-                    configuration.userAgentValue = "NHSpectrum/2.4.3 (${ctx.packageName}; Android)"
-                    val defaultCache = configuration.osmdroidTileCache
-                    val defaultCacheWritable = runCatching {
-                        defaultCache.mkdirs()
-                        val probe = java.io.File.createTempFile("nhspectrum-tile-check", ".tmp", defaultCache)
-                        probe.delete()
-                    }.getOrDefault(false)
-                    if (!defaultCacheWritable) {
-                        val fallbackRoot = java.io.File(ctx.filesDir, "NHSpectrum/osmdroid")
-                        val fallbackTiles = java.io.File(fallbackRoot, "tiles")
-                        fallbackRoot.mkdirs()
-                        fallbackTiles.mkdirs()
-                        configuration.osmdroidBasePath = fallbackRoot
-                        configuration.osmdroidTileCache = fallbackTiles
-                        Log.w(MAP_TAG, "Default osmdroid cache unavailable; using app-private cache: ${fallbackTiles.absolutePath}")
-                    } else {
-                        Log.i(MAP_TAG, "Using osmdroid tile cache: ${defaultCache.absolutePath}")
-                    }
+                    configuration.userAgentValue = "NHSpectrum/${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME} (${ctx.packageName})"
+                    val root = java.io.File(ctx.filesDir, "NHSpectrum/osmdroid")
+                    configuration.osmdroidBasePath = root
+                    configuration.osmdroidTileCache = java.io.File(root, "tiles").apply { mkdirs() }
 
                     val map = MapView(ctx).apply {
                         setTileSource(TileSourceFactory.MAPNIK)
-                        tileProvider.setUseDataConnection(true)
+                        tileProvider.setUseDataConnection(visible && !config.offlineMap)
                         visibility = if (visible) View.VISIBLE else View.INVISIBLE
                         setMultiTouchControls(true)
                         setMinZoomLevel(3.0)
@@ -500,155 +474,60 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 val map = view as? MapView
                 if (map != null) {
                     map.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                    // AndroidView.update is the synchronization point between Compose GPS
-                    // state and the native osmdroid View. Do not rely only on the location
-                    // callback: the first fix can arrive before the MapView is created.
-                    // Synchronize the route in AndroidView.update as well as the
-                    // StateFlow collector. This is the native-view handoff point after
-                    // every Compose update, preventing a stale Polyline after tab changes.
-                    syncRouteOverlay(map, wardrive.fixes)
-
-                    if (hasFix && latitude.isFinite() && longitude.isFinite() &&
-                        latitude in -90.0..90.0 && longitude in -180.0..180.0
-                    ) {
-                        val point = GeoPoint(latitude, longitude)
-                        val marker = userMarker ?: Marker(map).apply {
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                            title = "NHSpectrum · Live GPS location"
-                        }.also { created ->
-                            map.overlays.add(created)
-                            userMarker = created
-                        }
-                        marker.position = point
-                        marker.snippet = "Live GPS · accuracy ±${accuracy.toInt()} m"
-                        if (!cameraCentered) {
-                            map.controller.setZoom(17.0)
-                            map.controller.setCenter(point)
-                            cameraCentered = true
-                        } else if (followLocation) {
-                            map.controller.setCenter(point)
-                        }
-                    }
-                    map.invalidate()
-                    map.postInvalidateOnAnimation()
+                    map.tileProvider.setUseDataConnection(visible && !config.offlineMap)
                 }
             }
         )
-
         if (visible) {
-        Column(
-            Modifier.align(Alignment.TopStart).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            MapHud(gpsStatus, highlight = hasFix && accuracy <= 25f)
-            if (hasFix) {
-                MapHud(String.format("%.6f, %.6f", latitude, longitude))
-                MapHud("GPS ±${accuracy.toInt()} m · age ${fixAgeSeconds}s")
-                MapHud("SPEED ${"%.1f".format(speedKmh)} km/h · HEADING ${if (bearingDegrees.isFinite()) compassDirection(bearingDegrees) else "—"}")
+            Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MapHud(gpsStatus, hasFix && accuracy <= 25f)
+                if (hasFix) MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
+                else if (gpsStatus.contains("PERMISSION")) {
+                    Button(onClick = { requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+                        Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Allow location") }
+                }
+                MapHud(if (config.offlineMap) "Offline · cached tiles only" else mapError ?: mapStatus)
             }
-            MapHud(if (followLocation) "FOLLOW MODE · ON" else "FOLLOW MODE · PAUSED")
-        }
-
-        Column(
-            Modifier.align(Alignment.TopEnd).padding(10.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            MapHud(mapError?.let { "MAP ERROR · $it" } ?: mapStatus)
-            if (tileFailures > 0) MapHud("TILE FAILURES · $tileFailures")
-        }
-
-        // Zoom is handled by osmdroid's native pinch, double-tap and pan gestures.
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 300.dp)) {
-            MapControl(if (followLocation) "◎" else "⌖") {
-                if (hasFix) {
-                    followLocation = true
-                    mapView?.let { map ->
-                        map.controller.animateTo(GeoPoint(latitude, longitude))
-                        cameraCentered = true
-                        map.invalidate()
-                    }
-                } else {
-                    Toast.makeText(context, "Waiting for GPS fix", Toast.LENGTH_SHORT).show()
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
+                Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            ).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
+                if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
+                Text("Receiver route · dots show recent sample counts within 5 s · © OpenStreetMap contributors",
+                    fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = {
+                        followLocation = true
+                        mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
+                    }, enabled = hasFix) { Text("Recenter") }
+                    TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
+                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("Export") }
+                    TextButton(onClick = { confirmClear = true },
+                        enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
+                }
+                val saved = wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData
+                Button(onClick = {
+                    if (wardrive.isRecording) viewModel.stopWardriving()
+                    else if (!viewModel.startWardriving(latitude, longitude, accuracy, lastFixTimestampMillis))
+                        Toast.makeText(context, "Wait for a fresh GPS fix", Toast.LENGTH_SHORT).show()
+                }, enabled = wardrive.isRecording || (!saved && hasFix && accuracy <= 25f),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(when {
+                        wardrive.isRecording -> "Stop recording"
+                        saved -> "Clear saved route to record again"
+                        else -> "Record phone route"
+                    })
                 }
             }
-        }
-
-        Text(
-            "© OpenStreetMap contributors",
-            color = Color(0xFFE4E9EA), fontSize = 9.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 225.dp)
-                .background(Color(0xCC101B1F), RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 4.dp)
-        )
-
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
-                Panel.copy(alpha = 0.97f), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-            ).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "${"%.2f".format(wardrive.distanceMeters / 1000.0)} km  ·  ${wardrive.fixes.size} fixes  ·  ${wardrive.observations.size} observations  ·  ${formatElapsed(elapsedRecordingSeconds)}",
-                color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapHud("Wi-Fi ${wardrive.observations.count { it.type.equals("wifi", true) }}")
-                MapHud("BLE ${wardrive.observations.count { it.type.equals("ble", true) }}")
-                MapHud("Cell ${wardrive.observations.count { it.type.equals("cell", true) }}")
-                MapHud("Drone ${snapshot.drones.size}")
-            }
-            Box(
-                Modifier.fillMaxWidth().background(if (wardrive.isRecording) Panel else Accent, RoundedCornerShape(10.dp))
-                    .border(1.dp, Accent, RoundedCornerShape(10.dp))
-                    .clickable {
-                        if (wardrive.isRecording) {
-                            viewModel.stopWardriving()
-                        } else if (hasFix && accuracy <= 25f) {
-                            followLocation = true
-                            mapView?.let { map ->
-                                map.controller.animateTo(GeoPoint(latitude, longitude))
-                                cameraCentered = true
-                            }
-                            if (!viewModel.startWardriving(
-                                latitude, longitude, accuracy,
-                                lastFixTimestampMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
-                            )) {
-                                Toast.makeText(context, "Precise location permission is required to start wardriving", Toast.LENGTH_LONG).show()
-                            }
-                        } else {
-                            Toast.makeText(context, "Need GPS accuracy of 25 m or better to start route capture", Toast.LENGTH_SHORT).show()
-                        }
-                    }.padding(vertical = 13.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (wardrive.isRecording) "■ STOP WARDRIVING" else "▶ START WARDRIVING",
-                    color = if (wardrive.isRecording) Accent else Color(0xFF001A17),
-                    fontWeight = FontWeight.Bold, fontSize = 13.sp
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).background(Bg, RoundedCornerShape(9.dp)).clickable {
-                    exportLauncher.launch("NHSpectrum-wardrive.geojson")
-                }.padding(12.dp), contentAlignment = Alignment.Center) {
-                    Text("EXPORT GEOJSON", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                Box(Modifier.weight(1f).background(Bg, RoundedCornerShape(9.dp)).clickable {
-                    if (wardrive.isRecording) Toast.makeText(context, "Stop the session before clearing", Toast.LENGTH_SHORT).show()
-                    else Toast.makeText(context, if (viewModel.clearWardriveSession()) "Session cleared" else "Could not clear session", Toast.LENGTH_SHORT).show()
-                }.padding(12.dp), contentAlignment = Alignment.Center) {
-                    Text("CLEAR SESSION", color = ThreatColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+            if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+                title = { Text("Delete saved session?") },
+                text = { Text("The local route and its saved observations will be removed. Existing exports will stay on disk.") },
+                confirmButton = { TextButton(onClick = { viewModel.clearWardriveSession(); confirmClear = false }) { Text("Delete") } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
         }
     }
-}
-
-private fun compassDirection(degrees: Float): String {
-    val directions = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-    val normalized = (degrees % 360f + 360f) % 360f
-    return directions[((normalized + 22.5f) / 45f).toInt() % 8]
 }
 
 private fun formatElapsed(totalSeconds: Long): String {
@@ -675,17 +554,4 @@ private fun MapHud(text: String, highlight: Boolean = false) {
             .border(1.dp, if (highlight) Accent else Border, RoundedCornerShape(7.dp))
             .padding(horizontal = 9.dp, vertical = 6.dp)
     )
-}
-
-@Composable
-private fun MapControl(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(52.dp)
-            .background(Panel.copy(alpha = 0.96f), RoundedCornerShape(10.dp))
-            .border(1.dp, Border, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
 }

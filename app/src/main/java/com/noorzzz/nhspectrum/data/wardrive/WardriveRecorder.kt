@@ -1,7 +1,11 @@
 package com.noorzzz.nhspectrum.data.wardrive
 
 import android.content.Context
-import com.noorzzz.nhspectrum.data.models.ScanSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,26 +19,17 @@ data class WardriveFix(
     val accuracyMeters: Float,
     val timestamp: Long,
     val speedMetersPerSecond: Float? = null,
-    val speedAccuracyMetersPerSecond: Float? = null
+    val speedAccuracyMetersPerSecond: Float? = null,
+    val counts: RadioCounts? = null
 )
 
-data class WardriveObservation(
-    val type: String,
-    val id: String,
-    val label: String,
-    val signalDbm: Int,
-    val latitude: Double,
-    val longitude: Double,
-    val accuracyMeters: Float,
-    val timestamp: Long,
-    val metadata: Map<String, String>
-)
+data class RadioCounts(val wifi: Int, val ble: Int, val cell: Int)
 
 data class WardriveSessionState(
     val isRecording: Boolean = false,
     val fixes: List<WardriveFix> = emptyList(),
-    val observations: List<WardriveObservation> = emptyList(),
-    val distanceMeters: Double = 0.0
+    val distanceMeters: Double = 0.0,
+    val hasLegacyData: Boolean = false
 )
 
 internal object WardriveRouteFilter {
@@ -62,7 +57,7 @@ internal object WardriveRouteFilter {
             speedMetersPerSecond.isFinite() && speedMetersPerSecond >= MIN_TRUSTED_SPEED_MPS &&
             speedAccuracyMetersPerSecond != null &&
             speedAccuracyMetersPerSecond.isFinite() &&
-            speedAccuracyMetersPerSecond <= MAX_TRUSTED_SPEED_ACCURACY
+            speedAccuracyMetersPerSecond in 0f..MAX_TRUSTED_SPEED_ACCURACY
         val speedAssistedThreshold = maxOf(
             SPEED_ASSISTED_MIN_STEP_METERS,
             combinedAccuracy * SPEED_ASSISTED_ACCURACY_FACTOR
@@ -77,25 +72,30 @@ class WardriveRecorder(context: Context) {
     private val lock = Any()
     private val _state = MutableStateFlow(load())
     val state: StateFlow<WardriveSessionState> = _state.asStateFlow()
-    private var currentFix: WardriveFix? = null
-    private data class RecordGate(val recordedAt: Long, val signal: Int, val latitude: Double, val longitude: Double)
-    private val lastRecordedByDevice = HashMap<String, RecordGate>()
+    // Single ordered writer. Intermediate states can be skipped, never a newer clear/stop.
+    private val writes = Channel<WardriveSessionState>(Channel.CONFLATED)
+    private val _storageError = MutableStateFlow(false)
+    val storageError = _storageError.asStateFlow()
+    init {
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            for (item in writes) {
+                _storageError.value = !runCatching { persist(item) }.getOrDefault(false)
+            }
+        }
+    }
+
+    fun close() { writes.close() }
 
     fun start() = synchronized(lock) {
-        lastRecordedByDevice.clear()
-        currentFix = null
         publish(WardriveSessionState(isRecording = true))
     }
 
     fun stop() = synchronized(lock) {
-        publish(_state.value.copy(isRecording = false))
+        if (_state.value.isRecording) publish(_state.value.copy(isRecording = false))
     }
 
-    /** Clears the saved session only while recording is stopped. */
     fun clearSession(): Boolean = synchronized(lock) {
         if (_state.value.isRecording) return@synchronized false
-        currentFix = null
-        lastRecordedByDevice.clear()
         publish(WardriveSessionState())
         true
     }
@@ -106,17 +106,15 @@ class WardriveRecorder(context: Context) {
         accuracy: Float,
         timestamp: Long = System.currentTimeMillis(),
         speedMetersPerSecond: Float? = null,
-        speedAccuracyMetersPerSecond: Float? = null
+        speedAccuracyMetersPerSecond: Float? = null,
+        counts: RadioCounts? = null
     ) = synchronized(lock) {
         if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return
-        // Keep raw UI GPS separate from route quality: never attach new observations
-        // to a stale, previously accepted fix when the current GPS sample is poor.
-        currentFix = null
+        if (timestamp <= 0L) return
         if (!accuracy.isFinite() || accuracy <= 0f || accuracy > MAX_ROUTE_ACCURACY_METERS) return
         val speed = speedMetersPerSecond?.takeIf { it.isFinite() && it >= 0f }
         val speedAccuracy = speedAccuracyMetersPerSecond?.takeIf { it.isFinite() && it >= 0f }
-        val fix = WardriveFix(latitude, longitude, accuracy, timestamp, speed, speedAccuracy)
-        currentFix = fix
+        val fix = WardriveFix(latitude, longitude, accuracy, timestamp, speed, speedAccuracy, counts)
         if (!_state.value.isRecording) return
 
         val previous = _state.value.fixes.lastOrNull()
@@ -146,119 +144,48 @@ class WardriveRecorder(context: Context) {
         }
     }
 
-    fun recordSnapshot(snapshot: ScanSnapshot) = synchronized(lock) {
-        val state = _state.value
-        val fix = currentFix ?: return
-        if (!state.isRecording) return
-        val accuracy = fix.accuracyMeters
-        val additions = mutableListOf<WardriveObservation>()
-        val now = System.currentTimeMillis()
-        snapshot.wifi.forEach { s ->
-            val key = "WIFI:" + s.id
-            if (shouldRecord(key, s.rssi, now, fix)) additions += WardriveObservation(
-                "wifi", s.id, s.ssid.ifBlank { "Hidden network" }, s.rssi,
-                fix.latitude, fix.longitude, accuracy, s.lastSeen,
-                mapOf("bssid" to s.bssid, "frequency_mhz" to s.frequency.toString(),
-                    "channel" to s.channel.toString(), "band" to s.band, "security" to s.security,
-                    "channel_width_mhz" to (s.channelWidthMhz?.toString() ?: ""))
-            )
-        }
-        snapshot.ble.forEach { s ->
-            val key = "BLE:" + s.id
-            if (shouldRecord(key, s.rssi, now, fix)) additions += WardriveObservation(
-                "ble", s.id, s.name.ifBlank { "Unnamed BLE device" }, s.rssi,
-                fix.latitude, fix.longitude, accuracy, s.lastSeen,
-                mapOf("address" to s.address, "tx_power" to (s.txPower?.toString() ?: ""),
-                    "services" to s.serviceUuids.joinToString(","))
-            )
-        }
-        snapshot.cell.forEach { s ->
-            val key = "CELL:" + s.id + ":" + s.pci + ":" + s.channelNumber
-            val cellSignal = s.rsrp.takeIf { it != Int.MIN_VALUE } ?: s.rsrq
-            if (shouldRecord(key, cellSignal, now, fix)) additions += WardriveObservation(
-                "cell", s.id, "${s.type} ${s.operator}".trim(), s.rsrp,
-                fix.latitude, fix.longitude, accuracy, s.lastSeen,
-                mapOf("cid" to s.cid.toString(), "tac" to s.tac.toString(), "pci" to s.pci.toString(),
-                    "band" to s.band, "channel" to s.channelNumber.toString(), "rsrq_db" to s.rsrq.toString(),
-                    "registered" to s.registered.toString())
-            )
-        }
-        snapshot.drones.forEach { s ->
-            val key = "DRONE:" + s.id
-            if (shouldRecord(key, s.rssi, now, fix)) additions += WardriveObservation(
-                "drone", s.id, s.model, s.rssi,
-                fix.latitude, fix.longitude, accuracy, s.lastSeen,
-                mapOf("serial" to s.serial, "altitude_m" to (s.altitude?.toString() ?: ""),
-                    "aircraft_latitude" to (s.latitude?.toString() ?: ""), "aircraft_longitude" to (s.longitude?.toString() ?: ""),
-                    "operator_latitude" to (s.operatorLatitude?.toString() ?: ""), "operator_longitude" to (s.operatorLongitude?.toString() ?: ""))
-            )
-        }
-        if (additions.isNotEmpty()) {
-            publish(state.copy(observations = (state.observations + additions).takeLast(MAX_OBSERVATIONS)))
-        }
-    }
-
-    fun exportGeoJson(): String = synchronized(lock) {
+    fun exportGeoJson(): String {
         val current = _state.value
         val features = JSONArray()
         if (current.fixes.isNotEmpty()) {
-            val coordinates = JSONArray()
-            current.fixes.forEach { coordinates.put(JSONArray().put(it.longitude).put(it.latitude)) }
-            val route = JSONObject()
-                .put("type", "Feature")
-                .put("geometry", JSONObject().put("type", "LineString").put("coordinates", coordinates))
-                .put("properties", JSONObject().put("kind", "route").put("distance_m", current.distanceMeters))
-            features.put(route)
+            val coords = JSONArray()
+            for (fix in current.fixes) {
+                val point = JSONArray().put(fix.longitude).put(fix.latitude)
+                coords.put(point)
+                val counts = fix.counts
+                if (counts != null || current.fixes.size == 1) {
+                    val props = JSONObject().put("kind", "receiver").put("accuracy_m", fix.accuracyMeters)
+                        .put("timestamp_ms", fix.timestamp)
+                    counts?.let { props.put("wifi_count", it.wifi).put("ble_count", it.ble).put("cell_count", it.cell) }
+                    features.put(JSONObject().put("type", "Feature").put("properties", props)
+                        .put("geometry", JSONObject().put("type", "Point").put("coordinates", point)))
+                }
+            }
+            if (current.fixes.size >= 2) {
+                features.put(JSONObject().put("type", "Feature")
+                    .put("geometry", JSONObject().put("type", "LineString").put("coordinates", coords))
+                    .put("properties", JSONObject().put("kind", "route").put("distance_m", current.distanceMeters)))
+            }
         }
-        current.observations.forEach { observation ->
-            val properties = JSONObject()
-                .put("kind", observation.type)
-                .put("id", observation.id)
-                .put("label", observation.label)
-                .put("signal_dbm", observation.signalDbm)
-                .put("accuracy_m", observation.accuracyMeters)
-                .put("timestamp_ms", observation.timestamp)
-            observation.metadata.forEach { (key, value) -> properties.put(key, value) }
-            features.put(JSONObject()
-                .put("type", "Feature")
-                .put("geometry", JSONObject().put("type", "Point")
-                    .put("coordinates", JSONArray().put(observation.longitude).put(observation.latitude)))
-                .put("properties", properties))
-        }
-        JSONObject().put("type", "FeatureCollection").put("features", features).toString(2)
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
     }
 
-    private fun shouldRecord(key: String, signal: Int, now: Long, fix: WardriveFix): Boolean {
-        val previous = lastRecordedByDevice[key]
-        val shouldRecord = previous == null ||
-            now - previous.recordedAt >= MIN_OBSERVATION_INTERVAL_MS ||
-            abs(signal.toLong() - previous.signal.toLong()) >= MIN_SIGNAL_CHANGE_DB ||
-            haversineMeters(previous.latitude, previous.longitude, fix.latitude, fix.longitude) >= MIN_LOCATION_CHANGE_METERS
-        if (shouldRecord) lastRecordedByDevice[key] = RecordGate(now, signal, fix.latitude, fix.longitude)
-        return shouldRecord
-    }
     private fun publish(value: WardriveSessionState) {
         _state.value = value
-        persist(value)
+        writes.trySend(value)
     }
 
-    private fun persist(value: WardriveSessionState) {
-        val root = JSONObject().put("recording", value.isRecording).put("distance_m", value.distanceMeters)
+    private fun persist(value: WardriveSessionState): Boolean {
+        if (value.fixes.isEmpty()) return prefs.edit().remove(KEY_SESSION).commit()
         val fixes = JSONArray()
-        value.fixes.forEach { fixes.put(JSONObject().put("lat", it.latitude).put("lon", it.longitude)
-            .put("accuracy", it.accuracyMeters).put("time", it.timestamp)
-            .put("speed_mps", it.speedMetersPerSecond ?: JSONObject.NULL)
-            .put("speed_accuracy_mps", it.speedAccuracyMetersPerSecond ?: JSONObject.NULL)) }
-        val observations = JSONArray()
-        value.observations.forEach { o ->
-            val metadata = JSONObject()
-            o.metadata.forEach { (k, v) -> metadata.put(k, v) }
-            observations.put(JSONObject().put("type", o.type).put("id", o.id).put("label", o.label)
-                .put("signal", o.signalDbm).put("lat", o.latitude).put("lon", o.longitude)
-                .put("accuracy", o.accuracyMeters).put("time", o.timestamp).put("metadata", metadata))
+        for (fix in value.fixes) {
+            val row = JSONObject().put("lat", fix.latitude).put("lon", fix.longitude)
+                .put("accuracy", fix.accuracyMeters).put("time", fix.timestamp)
+            fix.counts?.let { row.put("wifi", it.wifi).put("ble", it.ble).put("cell", it.cell) }
+            fixes.put(row)
         }
-        root.put("fixes", fixes).put("observations", observations)
-        prefs.edit().putString(KEY_SESSION, root.toString()).apply()
+        val root = JSONObject().put("distance_m", value.distanceMeters).put("fixes", fixes)
+        return prefs.edit().putString(KEY_SESSION, root.toString()).commit()
     }
 
     private fun load(): WardriveSessionState {
@@ -279,25 +206,13 @@ class WardriveRecorder(context: Context) {
                 WardriveFix(
                     lat, lon, accuracy, x.optLong("time"),
                     x.optDouble("speed_mps", Double.NaN).toFloat().takeIf { it.isFinite() && it >= 0f },
-                    x.optDouble("speed_accuracy_mps", Double.NaN).toFloat().takeIf { it.isFinite() && it >= 0f }
+                    x.optDouble("speed_accuracy_mps", Double.NaN).toFloat().takeIf { it.isFinite() && it >= 0f },
+                    if (x.has("wifi") && x.has("ble") && x.has("cell"))
+                        RadioCounts(x.getInt("wifi"), x.getInt("ble"), x.getInt("cell")) else null
                 )
             }.takeLast(MAX_FIXES)
-            val observations = (0 until observationsJson.length()).mapNotNull { i ->
-                val x = observationsJson.optJSONObject(i) ?: return@mapNotNull null
-                val lat = x.optDouble("lat", Double.NaN)
-                val lon = x.optDouble("lon", Double.NaN)
-                val accuracy = x.optDouble("accuracy", Double.NaN).toFloat()
-                if (!lat.isFinite() || !lon.isFinite() ||
-                    lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
-                    !accuracy.isFinite() || accuracy <= 0f
-                ) return@mapNotNull null
-                val meta = x.optJSONObject("metadata") ?: JSONObject()
-                val map = buildMap { meta.keys().forEach { key -> put(key, meta.optString(key)) } }
-                WardriveObservation(x.optString("type"), x.optString("id"), x.optString("label"),
-                    x.optInt("signal"), lat, lon, accuracy, x.optLong("time"), map)
-            }.takeLast(MAX_OBSERVATIONS)
             val distance = root.optDouble("distance_m", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-            WardriveSessionState(false, fixes, observations, distance)
+            WardriveSessionState(false, fixes, distance, observationsJson.length() > 0)
         } catch (_: Exception) { WardriveSessionState() }
     }
 
@@ -312,12 +227,7 @@ class WardriveRecorder(context: Context) {
     companion object {
         private const val KEY_SESSION = "last_session_geojson_v1"
         private const val MAX_FIXES = 20000
-        private const val MAX_OBSERVATIONS = 10000
         private const val MAX_ROUTE_ACCURACY_METERS = 25f
         private const val MAX_ROUTE_SPEED_MPS = 55.0
-        private const val MAX_ROUTE_SAMPLE_GAP_MS = 5_000L
-        private const val MIN_OBSERVATION_INTERVAL_MS = 10_000L
-        private const val MIN_SIGNAL_CHANGE_DB = 6L
-        private const val MIN_LOCATION_CHANGE_METERS = 10.0
     }
 }

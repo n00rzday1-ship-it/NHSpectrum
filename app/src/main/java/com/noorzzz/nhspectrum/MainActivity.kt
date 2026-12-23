@@ -41,34 +41,17 @@ class MainActivity : AppCompatActivity() {
 
     private var usbAttachGeneration by mutableIntStateOf(0)
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val denied = results.filterValues { !it }.keys
-        if (denied.isNotEmpty()) {
-            android.util.Log.w("NHSpectrum", "Optional capabilities unavailable; permissions denied: $denied")
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        installCrashLogHandler()
+        if (!installed) { installCrashLogHandler(); installed = true }
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) usbAttachGeneration = 1
         enableEdgeToEdge()
         loadUserPreferences()
-        requestNeededPermissions()
 
         setContent {
             NHSpectrumTheme(darkTheme = true) {
                 val navController = rememberNavController()
                 val viewModel: ScannerViewModel = viewModel()
-                val openedFromUsb = remember { intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED }
-                LaunchedEffect(usbAttachGeneration) {
-                    if (usbAttachGeneration > 0) {
-                        viewModel.connectEsp32()
-                        usbAttachGeneration = 0
-                    }
-                }
                 val clipboard = LocalClipboardManager.current
                 val crashFile = remember { File(filesDir, "nhspectrum-last-crash.txt") }
                 var crashReport by remember {
@@ -92,7 +75,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     composable("main") {
-                        MainShell(viewModel = viewModel, initialTab = if (openedFromUsb) 5 else 0)
+                        MainShell(viewModel, usbAttachGeneration) { usbAttachGeneration = 0 }
                     }
                 }
 
@@ -141,18 +124,21 @@ class MainActivity : AppCompatActivity() {
         if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) usbAttachGeneration++
     }
 
+    private companion object { var installed = false }
+
     private fun installCrashLogHandler() {
+        val log = File(filesDir, "nhspectrum-last-crash.txt")
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
                 val details = StringWriter().also { writer ->
                     error.printStackTrace(PrintWriter(writer))
                 }.toString()
-                File(filesDir, "nhspectrum-last-crash.txt").writeText(
+                log.writeText(
                     "NHSpectrum crash report\n" +
                         "Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                         "Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
-                        "Thread: ${thread.name}\n\n" + details
+                        "Thread: ${thread.name}\n\n" + details.take(12_000)
                 )
             }
             previous?.uncaughtException(thread, error)
@@ -174,34 +160,6 @@ class MainActivity : AppCompatActivity() {
         val requested = LocaleListCompat.forLanguageTags(language)
         if (AppCompatDelegate.getApplicationLocales().toLanguageTags() != requested.toLanguageTags()) {
             AppCompatDelegate.setApplicationLocales(requested)
-        }
-    }
-
-    private fun requestNeededPermissions() {
-        val permissions = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.ACCESS_WIFI_STATE,
-            Manifest.permission.CHANGE_WIFI_STATE,
-            Manifest.permission.READ_PHONE_STATE
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions += Manifest.permission.POST_NOTIFICATIONS
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissions += Manifest.permission.BLUETOOTH_SCAN
-            permissions += Manifest.permission.BLUETOOTH_CONNECT
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions += Manifest.permission.NEARBY_WIFI_DEVICES
-        }
-
-        val needed = permissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (needed.isNotEmpty()) {
-            permissionLauncher.launch(needed.toTypedArray())
         }
     }
 }
