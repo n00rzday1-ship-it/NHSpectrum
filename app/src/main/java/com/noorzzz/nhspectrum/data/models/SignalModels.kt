@@ -9,7 +9,6 @@ data class WifiSignal(
     val channel: Int,
     val band: String,
     val security: String,
-    val vendor: String = "Unknown",
     val ciphers: String = "Not reported",
     val lastSeen: Long = System.currentTimeMillis(),
     val channelWidthMhz: Int? = null
@@ -22,7 +21,7 @@ data class BleSignal(
     val rssi: Int,
     val txPower: Int? = null,
     val lastSeen: Long = System.currentTimeMillis(),
-    val manufacturerData: Map<Int, String> = emptyMap(),
+    val companyIds: List<Int> = emptyList(),
     val serviceUuids: List<String> = emptyList(),
     val connectable: Boolean? = null
 )

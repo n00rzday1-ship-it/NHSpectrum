@@ -1,40 +1,17 @@
-# NHSpectrum map configuration
+# Receiver map
 
-## Active map engine
+The map uses osmdroid 6.1.20 and OpenStreetMap raster tiles. The map view is created on demand. Leaving the tab while recording preserves the phone GPS subscription and prevents new tile downloads. Leaving the app stops recording. The satellite view reports receiver GNSS data. It does not provide satellite imagery.
 
-NHSpectrum currently restores the earlier, simple OpenStreetMap map implementation:
+## Position and route
 
-- Android map widget: osmdroid 6.1.20
-- Street tiles: `TileSourceFactory.MAPNIK` (OpenStreetMap standard raster tiles)
-- API key: not required
-- Attribution: `© OpenStreetMap contributors`
-- HTTP identification: stable NHSpectrum User-Agent
-- Cache: app-scoped `NHSpectrum/osmdroid/tiles` directory
-- Wardriving route: red Polyline overlay
-- Current GPS: map Marker overlay
-- Recorded observations: last 250 local observation markers
-- Controls: zoom in, zoom out, recenter
-- Removed: MapLibre style toggles, 2D/3D control and SAVE/offline-download control
+- Wait for a precise GPS fix no older than ten seconds and with reported accuracy of 25 metres or better. A stale fix loses its live marker. Accuracy is the device estimate.
+- Pan to pause camera following and use **Recenter** to restore it. The initial viewport is a regional overview until a fix is available.
+- The recorder rejects invalid coordinates, stationary wander and implausible jumps. It keeps up to 20,000 accepted fixes. The map shows the latest 5,000 route vertices and up to 80 recent count markers.
+- A count marker represents a receiver sample. Its size follows the total recent readings. A missing marker can mean there was no fresh sample. The counts cannot establish a transmitter's location, presence throughout the interval or exact device density.
+- **Export** writes GeoJSON after recording stops. A lone fix exports as a Point. A route needs at least two vertices. The saved route includes sensitive coordinates.
 
-The old MapScreen in the `main` branch used osmdroid with `TileSourceFactory.MAPNIK`; this branch restores that source while preserving the newer recorder, GeoJSON export, GPS quality gate and session controls.
+## Map access
 
-## Offline/cache behaviour
+The tile cache lives in app-private storage. **More → Settings → Use cached map tiles only** disables network loading. A first visit offline can show an empty map. There is no bulk download or imagery layer. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
 
-The app keeps tiles already viewed in its app-scoped local cache. This can make previously viewed parts of the map available when revisited without connectivity, subject to cache contents and provider cache headers.
-
-This is **not** a downloadable city/region offline-map pack. The public `tile.openstreetmap.org` service prohibits bulk prefetch and offline-region downloads. Do not add a prefetch/download-area feature using that service. See https://operations.osmfoundation.org/policies/tiles/.
-
-For genuine user-controlled offline packs, use a provider that explicitly permits downloads or self-host OSM-derived vector tiles. OpenFreeMap permits up to 3,000 tiles or 50 MB per download, four concurrent requests and a unique User-Agent. See https://openfreemap.org/tos/.
-
-## Maintenance note
-
-The upstream osmdroid project was archived on 20 November 2024 and its latest published release is 6.1.20. This restoration prioritizes the previous NHSpectrum map behaviour and is a compatibility choice, not a recommendation to build new long-term map features on an unmaintained SDK. WiGLE's FOSS client has moved to MapLibre for its vector-map path; a later NHSpectrum migration should use MapLibre after the current rendering issue is separately diagnosed and device-tested.
-
-## GPS route quality
-
-- Recording only accepts GPS fixes with accuracy at or below 25 m.
-- Small movements within the GPS uncertainty threshold are suppressed.
-- Implausible location jumps are rejected.
-- Route line uses red (#FF3B5C).
-- Poor GPS fixes are not used to place new observations at an old location.
-- GPS accuracy is an estimate, not a guarantee of exact position.
+Independent comparison with surveyed reference points, imagery alignment and sustained GPS tests on physical receivers remain open. Consult the [release checks](docs/FIELD_REVIEW.md).

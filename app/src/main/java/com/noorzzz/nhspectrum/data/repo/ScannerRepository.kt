@@ -54,6 +54,7 @@ class ScannerRepository(private val context: Context) {
 
     private val wifiCache = ConcurrentHashMap<String, WifiSignal>()
     private val bleCache = ConcurrentHashMap<String, BleSignal>()
+    private val ridUuid = ParcelUuid.fromString("0000fffa-0000-1000-8000-00805f9b34fb")
 
     // ---------- BLE passive discovery ----------
     @SuppressLint("MissingPermission")
@@ -112,24 +113,17 @@ class ScannerRepository(private val context: Context) {
                 val exposedAddress = try { result.device.address } catch (_: SecurityException) { null }
                 val address = exposedAddress ?: "BLE-ANON-${System.identityHashCode(result.device).toString(16)}"
                 val displayAddress = exposedAddress ?: "Not exposed by Android"
-                val manufacturer = buildMap {
-                    val data = record?.manufacturerSpecificData
-                    if (data != null) for (i in 0 until data.size()) {
-                        val id = data.keyAt(i)
-                        val bytes = data.valueAt(i) ?: continue
-                        put(id, bytes.joinToString("") { "%02X".format(it) })
-                    }
-                }
+                val companies = record?.manufacturerSpecificData
+                val ids = if (companies == null) emptyList() else List(companies.size()) { companies.keyAt(it) }
                 val services = record?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
                 bleCache[address] = BleSignal(
                     id = address, name = record?.deviceName.orEmpty(), address = displayAddress, rssi = result.rssi,
                     txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }, lastSeen = now,
-                    manufacturerData = manufacturer, serviceUuids = services,
+                    companyIds = ids, serviceUuids = services,
                     connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else null
                 )
 
                 // OpenDroneID BLE advertisements: service UUID 0xFFFA, app code 0x0D.
-                val ridUuid = ParcelUuid.fromString("0000fffa-0000-1000-8000-00805f9b34fb")
                 val rid = record?.getServiceData(ridUuid)
                 if (rid != null && rid.size >= 27 && (rid[0].toInt() and 0xFF) == 0x0D) {
                     val message = rid.copyOfRange(2, 27)
@@ -150,7 +144,7 @@ class ScannerRepository(private val context: Context) {
                     )
                 }
                 if (bleCache.size > 512) bleCache.minByOrNull { it.value.lastSeen }?.let { bleCache.remove(it.key) }
-                _bleStatus.value = "BLE live · " + bleCache.size + " devices observed"
+
             } catch (e: SecurityException) {
                 _bleStatus.value = "BLE data access blocked · grant Nearby devices permission"
                 Log.w("NHSpectrum", "Could not read BLE scan result", e)
@@ -256,7 +250,7 @@ class ScannerRepository(private val context: Context) {
                 val security = r.capabilities.orEmpty()
                 val signal = WifiSignal(
                     id = bssid,
-                    ssid = r.SSID?.ifBlank { "<hidden>" } ?: "<hidden>",
+                    ssid = (if (Build.VERSION.SDK_INT >= 33) r.wifiSsid?.toString()?.removeSurrounding("\"") else r.SSID)?.ifBlank { "<hidden>" } ?: "<hidden>",
                     bssid = bssid,
                     rssi = r.level,
                     frequency = r.frequency,
@@ -407,6 +401,7 @@ class ScannerRepository(private val context: Context) {
         val now = System.currentTimeMillis()
         wifiCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
         bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
+        if (bleScanning) _bleStatus.value = "Listening · ${bleCache.size} recent readings"
         _snapshot.value = _snapshot.value.copy(
             wifi = wifiCache.values.sortedByDescending { it.rssi },
             ble = bleCache.values.sortedByDescending { it.rssi },

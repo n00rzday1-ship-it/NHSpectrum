@@ -14,6 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -238,8 +240,9 @@ private fun SettingsRow(label: String, value: String, modifier: Modifier = Modif
 
 @Composable
 private fun Choice(label: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextPrimary, modifier = Modifier.weight(1f), fontSize = 14.sp)
-        Switch(checked = value, onCheckedChange = change)
+        Switch(checked = value, onCheckedChange = null)
     }
 }

@@ -58,6 +58,7 @@ internal object FirmwareLayout {
         require(capacity == 2 * CompanionProfile.MIB || capacity == 4 * CompanionProfile.MIB) { "Unknown WROOM capacity" }
         for (image in listOf(boot, app)) {
             require(image.size >= 24 && image[0] == 0xE9.toByte() && image[1].toInt() in 1..16) { "Invalid ESP image header" }
+            require((image[3].toInt() and 0xf0) == (boot[3].toInt() and 0xf0)) { "Mixed-capacity images" }
             require(image[12].toInt() == 0 && image[13].toInt() == 0) { "Image is for a different ESP chip" }
         }
         val sizeCode = (boot[3].toInt() and 0xff) ushr 4
@@ -72,7 +73,7 @@ internal object FirmwareLayout {
             require(magic == 0x50aa) { "Invalid partition entry" }
             val offset = entries.getInt(i+4).toLong()
             val size = entries.getInt(i+8).toLong()
-            require(offset >= end && offset % 4096 == 0L && size > 0 && offset + size <= capacity) {
+            require(offset >= end && offset % 4096 == 0L && size > 0 && size % 4096 == 0L && offset + size <= capacity) {
                 "Overlapping or out-of-range partition"
             }
             if (offset == 0x10000L && table[i+2].toInt() == 0 &&

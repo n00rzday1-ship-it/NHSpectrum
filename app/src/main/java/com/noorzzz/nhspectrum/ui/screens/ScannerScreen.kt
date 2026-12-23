@@ -15,22 +15,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.nativeCanvas
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.noorzzz.nhspectrum.data.models.*
 import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
-import kotlin.math.max
 
 private data class Detail(val title: String, val category: String, val fields: List<Pair<String, String>>)
 
@@ -67,7 +61,7 @@ fun ScannerScreen(viewModel: ScannerViewModel) {
                                 "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
                                 "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
                                 "Advertised services" to s.serviceUuids.joinToString(", ").ifBlank { "None in advertisement" },
-                                "Manufacturer data" to s.manufacturerData.entries.joinToString(" · ") { "ID ${it.key}: ${it.value}" }.ifBlank { "None in advertisement" },
+                                "Advertised company IDs" to s.companyIds.joinToString(" · ") { "0x%04X".format(it) }.ifBlank { "None in advertisement" },
                                 "Connectable" to (s.connectable?.toString() ?: "Not exposed"),
                                 "Last seen" to formatTimestamp(s.lastSeen)
                             ))

@@ -24,8 +24,10 @@ class Esp32RomFlasher(
         private const val CMD_FLASH_END = 0x04
         private const val CMD_SYNC = 0x08
         private const val CMD_SPI_FLASH_MD5 = 0x13
-        private const val BLOCK_SIZE = 16 * 1024
-        private const val ERASE_SECTOR = 4096
+        private const val CMD_SPI_ATTACH = 0x0D
+        private const val CMD_SPI_SET_PARAMS = 0x0B
+        private const val BLOCK_SIZE = ClassicRom.BLOCK_BYTES
+        private const val ERASE_SECTOR = ClassicRom.SECTOR_BYTES
         private const val MAX_SLIP_PACKET = 64 * 1024
     }
 
@@ -41,10 +43,13 @@ class Esp32RomFlasher(
             "ESP32 did not report a valid flash size. Reconnect and read device diagnostics before flashing."
         }
         validateImages(images)
+        val parameters = ClassicRom.spiParameters(flashSizeBytes)
 
         enterBootloader()
         sync()
-        progress("ESP32 ROM bootloader connected · detected flash ${flashSizeBytes / (1024 * 1024)} MB", 3)
+        command(CMD_SPI_ATTACH, ByteArray(8), 0, 5000)
+        command(CMD_SPI_SET_PARAMS, parameters, 0, 5000)
+        progress("ESP32 ROM bootloader connected · profile flash ${flashSizeBytes / (1024 * 1024)} MB", 3)
 
         val ordered = images.sortedBy { it.offset }
         ordered.forEachIndexed { index, image ->
@@ -183,17 +188,7 @@ class Esp32RomFlasher(
 
         val declared = (response[2].toInt() and 0xFF) or ((response[3].toInt() and 0xFF) shl 8)
         if (response.size != 8 + declared) throw IOException("Malformed ESP32 response length")
-        val body = response.copyOfRange(8, response.size)
-        if (body.size < 2) throw IOException("ESP32 ROM response omitted status bytes")
-        val statusOffset = body.size - 2
-        val status0 = body[statusOffset].toInt() and 0xFF
-        val status1 = body[statusOffset + 1].toInt() and 0xFF
-        if (status0 != 0) {
-            throw IOException(
-                "ESP32 ROM command 0x${opcode.toString(16)} rejected (status $status0, $status1)"
-            )
-        }
-        return body.copyOfRange(0, statusOffset)
+        return ClassicRom.responseData(response.copyOfRange(8, response.size))
     }
 
     private fun readSlipPacket(timeoutMs: Int): ByteArray {

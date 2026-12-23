@@ -25,7 +25,7 @@ class FieldSmokeTest {
     }
 
     private fun tab(title: String) {
-        ui.onNodeWithContentDescription(title).performClick()
+        ui.onNode(hasText(title) and hasClickAction()).performClick()
         ui.waitForIdle()
     }
 
@@ -54,8 +54,7 @@ class FieldSmokeTest {
         overview()
         tab("More")
         ui.onNodeWithText("SETTINGS").performScrollTo().performClick()
-        ui.onNodeWithText("Use cached map tiles only").performScrollTo()
-        ui.onNode(hasAnySibling(hasText("Use cached map tiles only")) and isToggleable()).performClick()
+        ui.onNodeWithText("Use cached map tiles only").performScrollTo().performClick().assertIsOn()
         tab("MAP")
         ui.onNodeWithText("Allow location").assertExists()
         ui.onNodeWithText("Record phone route").assertIsNotEnabled()

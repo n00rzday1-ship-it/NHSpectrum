@@ -33,8 +33,10 @@ jobs:
           API: ${{ matrix.api }}
         run: |
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           image="system-images;android-$API;google_apis;x86_64"
-          "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "$image"
+          "$sdk/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "emulator" "platform-tools" "$image"
           echo no | "$sdk/avdmanager" create avd -n field -k "$image" --device pixel_4
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd field -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
