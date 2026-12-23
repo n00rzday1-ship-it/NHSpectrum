@@ -1,0 +1,84 @@
+name: Publish Android preview
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/preview.md]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: nhspectrum-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Read the approved build and release notes from main
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/contents/docs/preview.md?ref=$GITHUB_SHA" --jq .content | base64 -d > preview.md
+          version=$(sed -n '2s/^version: //p' preview.md)
+          run=$(sed -n '3s/^build_run: //p' preview.md)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9.-]+$ && "$run" =~ ^[0-9]+$ ]]
+          [[ $(sed -n '1p' preview.md) == --- && $(sed -n '4p' preview.md) == --- ]]
+          tail -n +5 preview.md > changes.md
+          grep -q '[^[:space:]]' changes.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "RUN_ID=$run" >> "$GITHUB_ENV"
+
+      - name: Verify the original main build and its signed test APK
+        shell: bash
+        run: |
+          api="repos/$GH_REPO/actions"
+          gh api "$api/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GH_REPO" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/build.yml" and .conclusion == "success" and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' run.json
+          sha=$(jq -er .head_sha run.json)
+          number=$(jq -er .run_number run.json)
+          gh api "$api/runs/$RUN_ID/artifacts" | jq -e --arg name "NHSpectrum-Full-APK-$number" \
+            '.artifacts[] | select(.name == $name and .expired == false)' > artifact.json
+          id=$(jq -er .id artifact.json)
+          digest=$(jq -er .digest artifact.json)
+          gh api "$api/artifacts/$id/zip" > build.zip
+          echo "${digest#sha256:}  build.zip" | sha256sum --check
+          apk="NHSpectrum-$VERSION-debug.apk"
+          unzip -p build.zip app-debug.apk > "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.noorzzz.nhspectrum' " badging.txt | grep -F "versionName='$VERSION'"
+          grep -q '^application-debuggable' badging.txt
+          sha256sum "$apk" | tee "$apk.sha256"
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+
+      - name: Publish the APK and checksum as a new pre-release
+        shell: bash
+        run: |
+          tag="v$VERSION"
+          repo="$GITHUB_SERVER_URL/$GH_REPO"
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" | jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' \
+            || { echo "::error::Cannot confirm a new tag. Existing releases are never overwritten."; exit 1; }
+          {
+            echo "**[Download NHSpectrum $VERSION for Android]($repo/releases/download/$tag/$APK)**"
+            echo
+            echo "This debug-signed preview is for test devices. If Android reports a signature conflict, export your saved route before uninstalling an older build. Uninstalling deletes local app data."
+            cat changes.md
+            echo
+            echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
+          } > notes.md
+          gh release create "$tag" "$APK" "$APK.sha256" --target "$SOURCE_SHA" \
+            --prerelease --title "NHSpectrum $VERSION · Android preview" --notes-file notes.md

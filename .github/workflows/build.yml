@@ -8,6 +8,7 @@ on:
       - 'firmware/**'
       - '.github/workflows/emulator.yml'
       - '.github/workflows/firmware-wroom.yml'
+      - '.github/workflows/preview.yml'
   workflow_dispatch:
 
 permissions:

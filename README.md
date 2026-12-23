@@ -2,6 +2,14 @@
 
 Android 10+ radio diagnostics for authorized environments. The app starts paused. The handset supplies Wi-Fi, Bluetooth LE, cellular and GNSS readings. USB companions report their own status separately.
 
+## Android releases
+
+**[Download the 2.5.0-rc01 APK](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v2.5.0-rc01/NHSpectrum-2.5.0-rc01-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v2.5.0-rc01) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+
+This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
+
+**Upcoming work** includes GPS accuracy and battery checks on physical phones, ESP32 update and recovery tests, and a review of translations and screen-reader navigation. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
+
 ## Using the app
 
 | View | What it shows |
@@ -34,6 +42,12 @@ Use JDK 17 and Android SDK platform 35. The wrapper selects Gradle 8.9.
 ```
 
 The second command needs a clean English emulator. The [Android build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/build.yml) produces a test APK, an unsigned release APK and test reports. The debug APK is for installation on test devices. Production distribution requires the owner's signing key and device validation. Never commit signing credentials.
+
+### Publishing the next preview
+
+After a successful Android build on `main`, set `version` in [the preview notes](docs/preview.md) to the APK's new pre-release version and `build_run` to the numeric ID at the end of the build URL. Update the notes, test results and download links above. Pushing those notes to `main` runs [Publish Android preview](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/preview.yml). It checks the original artifact, signature, package and version, then publishes the APK and checksum under a new tag at the build commit. Ordinary app changes do not publish a release.
+
+### Firmware
 
 The [firmware workflow](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/firmware-wroom.yml) builds separate WROOM-32 packages for each capacity. The diagnostics variant runs with radios off. Android updates require a matching profile, supported capacity, a trusted package and explicit confirmation. No backup, full-chip erase or automatic recovery is available in the app.
 
