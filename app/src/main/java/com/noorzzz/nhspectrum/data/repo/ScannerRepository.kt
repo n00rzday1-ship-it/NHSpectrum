@@ -59,7 +59,12 @@ class ScannerRepository(private val context: Context) {
     // ---------- BLE passive discovery ----------
     @SuppressLint("MissingPermission")
     fun startBleScan() {
-        if (bleScanning) return
+        if (bleScanning) {
+            // Some Android stacks drop the callback silently when the radio goes off.
+            val enabled = runCatching { bluetoothManager?.adapter?.isEnabled }.getOrNull()
+            if (enabled != false) return
+            stopBleScan()
+        }
 
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
             _bleStatus.value = "BLE is not supported by this device"
@@ -182,6 +187,8 @@ class ScannerRepository(private val context: Context) {
                 wifiManager == null -> "Wi-Fi service unavailable"
                 !wifiReceiverRegistered -> "Result receiver unavailable"
                 !wifiManager.isWifiEnabled -> "Wi-Fi disabled"
+                context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false ->
+                    "Turn on phone location for Wi-Fi scans"
                 wifiManager.startScan() -> "Requested · awaiting Android results"
                 else -> "Throttled or rejected · showing recent results only"
             }

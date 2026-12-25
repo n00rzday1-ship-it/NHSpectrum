@@ -58,8 +58,8 @@ fun GuideScreen(vm: ScannerViewModel) {
             "usb" in q || "esp" in q || "firmware" in q ->
                 if (ready) "The connected firmware reports protocol v1. Read the chip profile and flash capacity in Hardware before considering updates."
                 else "No firmware handshake. Check OTG support, a data cable and power. Open Hardware to review driver and permission status."
-            "gps" in q || "map" in q -> "Map follows the phone. Recording requires precise location and a fresh fix within ±25 m. Offline mode can only show cached tiles."
-            "radar" in q || "distance" in q -> "Each revolution represents two minutes of age. The centre is 0 dBm. Strength alone cannot measure distance or direction."
+            "gps" in q || "map" in q -> "Long-press the map to pin a destination. The dashed line points directly to it. Start scan to include aggregate readings. Recording requires precise location and a fresh fix within ±25 m. Offline mode can only show cached tiles."
+            "radar" in q || "distance" in q -> "Stronger signals appear near the center. The red arrow points to your chosen map pin. Strength alone cannot measure distance or direction."
             "channel" in q || "spectrum" in q -> "Channels shows peak Wi-Fi RSSI at each reported primary frequency. Rows correspond to scan updates. Missing bins have no sample."
             "security" in q -> "Scan → Security groups advertised capabilities. Confirm your own router settings in its administration interface."
             listOf("scan","status","wi-fi","wifi","ble","cell","bluetooth").any { it in q } ->

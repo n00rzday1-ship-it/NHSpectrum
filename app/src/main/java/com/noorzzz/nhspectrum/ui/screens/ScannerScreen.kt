@@ -56,7 +56,7 @@ fun ScannerScreen(viewModel: ScannerViewModel) {
                     1 -> {
                         item { Text(bleStatus, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) }
                         items(snapshot.ble, key = { it.id }) { s ->
-                        SignalCard(s.name.ifBlank { "Unnamed BLE device" }, s.address, "${s.rssi} dBm", BleColor) {
+                        SignalCard(s.name.ifBlank { "Unnamed BLE device" }, s.address, "${s.rssi} dBm", BleColor, bleIcon(s.serviceUuids)) {
                             selected = Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLUETOOTH LE", listOf(
                                 "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
                                 "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
@@ -126,7 +126,7 @@ private fun formatTimestamp(value: Long): String = try {
 @Composable
 private fun WifiChannelsSummary(networks: List<WifiSignal>, onSelect: (WifiSignal) -> Unit) {
     Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Text(if (networks.isEmpty()) "No recent readings. Check Overview for source status." else "${networks.size} recent readings", color = TextMuted, fontSize = 11.sp)
+        Text(if (networks.isEmpty()) "No recent readings. Check Radar for source status." else "${networks.size} recent readings", color = TextMuted, fontSize = 11.sp)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(networks, key = { it.id }) { s ->
                 WifiCard(s) { onSelect(s) }
@@ -167,10 +167,13 @@ private fun displaySignal(value: Int): String =
 
 
 @Composable
-private fun SignalCard(title: String, detail: String, metric: String, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+private fun SignalCard(title: String, detail: String, metric: String, accent: androidx.compose.ui.graphics.Color,
+    icon: RadioIcon = if (accent == CellColor) RadioIcon.CELL else RadioIcon.DRONE, onClick: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
         .border(1.dp, Border, RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        RadioGlyph(icon, accent, Modifier.size(28.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, color = TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -187,7 +190,7 @@ private fun WifiCard(sig: WifiSignal, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.size(36.dp).background(Panel2, RoundedCornerShape(8.dp))
             .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Text("⌁", color = accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            RadioGlyph(RadioIcon.WIFI, accent)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

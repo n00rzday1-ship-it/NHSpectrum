@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
                     modifier = Modifier.fillMaxSize()
                 ) {
                     composable("boot") {
-                        BootScreen {
+                        BootScreen(viewModel.settings.value.quietDisplay) {
                             navController.navigate("main") {
                                 popUpTo("boot") { inclusive = true }
                             }

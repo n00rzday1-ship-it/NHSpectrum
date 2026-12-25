@@ -54,13 +54,20 @@ import com.noorzzz.nhspectrum.data.wardrive.WardriveFix
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.events.MapEventsReceiver
+import com.noorzzz.nhspectrum.data.models.Waypoint
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.stringResource
+import com.noorzzz.nhspectrum.R
 
 private const val MAP_TAG = "NHSpectrum.Map"
 
 @SuppressLint("MissingPermission")
 @Composable
-fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
+fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Unit) {
     val context = LocalContext.current
     val wardrive by viewModel.wardriveState.collectAsState()
     val config by viewModel.settings.collectAsState()
@@ -77,7 +84,12 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
     var routeLine by remember { mutableStateOf<Polyline?>(null) }
     var lastRenderedRouteTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
     var userMarker by remember { mutableStateOf<Marker?>(null) }
-    val observationMarkers = remember { mutableListOf<Marker>() }
+    val observationMarkers = remember { mutableMapOf<Long, Marker>() }
+    val destination by viewModel.destination.collectAsState()
+    val guidance by viewModel.guidance.collectAsState()
+    val running by viewModel.running.collectAsState()
+    var speed by remember { mutableStateOf<String?>(null) }
+    var renderedCount by remember { mutableIntStateOf(0) }
 
     var hasFix by remember { mutableStateOf(false) }
     var accuracy by remember { mutableFloatStateOf(0f) }
@@ -95,65 +107,46 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
     var mapStatus by remember { mutableStateOf("STARTING MAP ENGINE") }
     var mapError by remember { mutableStateOf<String?>(null) }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/geo+json")
-    ) { uri ->
+    fun export(uri: android.net.Uri?, geo: Boolean) {
         if (uri != null) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        val json = viewModel.exportWardriveGeoJson()
+                        val json = if (geo) viewModel.exportWardriveGeoJson() else viewModel.exportWardriveJson()
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
                             ?: error("Unable to open export destination")
                     }.isSuccess
                 }
-                Toast.makeText(context, if (ok) "GeoJSON exported" else "Export failed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (ok) "Session exported" else "Export failed", Toast.LENGTH_SHORT).show()
             }
         }
     }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/geo+json")) { export(it, true) }
+    val jsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")) { export(it, false) }
 
     val locationManager = remember {
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     }
 
-    // Rebuild the native route overlay when a new accepted GPS point arrives.
-    // Replacing the overlay (rather than relying only on Compose invalidation) avoids
-    // stale osmdroid path/bounds caches and makes the line visible immediately.
+    // Append only new vertices. Rebuild after a reset, a gap, or at a chunk
+    // boundary to bound drawing cost without losing the full export history.
     fun syncRouteOverlay(map: MapView, fixes: List<WardriveFix>) {
-        val points = fixes.takeLast(5000).mapNotNull { fix ->
-            if (fix.latitude.isFinite() && fix.longitude.isFinite() &&
-                fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0
-            ) GeoPoint(fix.latitude, fix.longitude) else null
-        }
-        val newestTimestamp = fixes.lastOrNull()?.timestamp ?: Long.MIN_VALUE
-        val existing = routeLine
-        val existingIndex = existing?.let { map.overlays.indexOf(it) } ?: -1
-        val tileIndex = map.overlays.indexOfFirst { it is TilesOverlay }
-        // The tile layer is the base layer. A route at or below its index is hidden
-        // behind the raster tiles; keep the route immediately above tiles and below pins.
-        val routeIsBehindTiles = existingIndex >= 0 && tileIndex >= 0 && existingIndex <= tileIndex
-        if (existing == null || newestTimestamp != lastRenderedRouteTimestamp ||
-            existingIndex < 0 || routeIsBehindTiles
-        ) {
-            existing?.let { map.overlays.remove(it) }
-            val replacement = Polyline().apply {
-                setPoints(points)
-                outlinePaint.color = AndroidColor.parseColor("#FFFF3158")
-                outlinePaint.strokeWidth = 9f
-                outlinePaint.strokeCap = Paint.Cap.ROUND
-                outlinePaint.strokeJoin = Paint.Join.ROUND
-                outlinePaint.isAntiAlias = true
-                isEnabled = true
-            }
-            val currentTileIndex = map.overlays.indexOfFirst { it is TilesOverlay }
-            val insertionIndex = if (currentTileIndex >= 0) currentTileIndex + 1 else map.overlays.size
-            map.overlays.add(insertionIndex.coerceIn(0, map.overlays.size), replacement)
-            routeLine = replacement
-            lastRenderedRouteTimestamp = newestTimestamp
+        val line = routeLine ?: return
+        val last = fixes.lastOrNull()?.timestamp ?: Long.MIN_VALUE
+        if (last == lastRenderedRouteTimestamp && renderedCount > 0) return
+        if (renderedCount in 1..4999 && fixes.getOrNull(fixes.lastIndex - 1)?.timestamp == lastRenderedRouteTimestamp) {
+            val fix = fixes.last()
+            line.addPoint(GeoPoint(fix.latitude, fix.longitude))
+            renderedCount++
         } else {
-            existing.setPoints(points)
+            val tail = fixes.takeLast(if (renderedCount >= 5000) 4500 else 5000)
+            line.setPoints(tail.map { GeoPoint(it.latitude, it.longitude) })
+            renderedCount = tail.size
         }
-        map.invalidate()
+        lastRenderedRouteTimestamp = last
         map.postInvalidateOnAnimation()
     }
 
@@ -178,6 +171,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 val speedAccuracyMps = if (android.os.Build.VERSION.SDK_INT >= 26 &&
                     fix.hasSpeedAccuracy() && fix.speedAccuracyMetersPerSecond.isFinite()
                 ) fix.speedAccuracyMetersPerSecond else null
+                speed = speedMps?.takeIf { it >= 0 && speedAccuracyMps != null && speedAccuracyMps in 0f..1.5f }
+                    ?.let { "%.1f km/h".format(it * 3.6) }
                 // One GPS stream drives both the live marker and the wardriving recorder.
                 // This avoids duplicate provider subscriptions and timestamp drift.
                 viewModel.updateWardriveLocation(
@@ -226,7 +221,12 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         }
         onDispose {
             if (registered) runCatching { locationManager.removeUpdates(locationListener) }
+            viewModel.updateGuide(null, 0f)
         }
+    }
+
+    LaunchedEffect(destination, hasFix, latitude, longitude, accuracy) {
+        viewModel.updateGuide(if (hasFix && destination != null) Waypoint(latitude,longitude) else null, accuracy)
     }
 
     LaunchedEffect(hasFix, lastFixElapsedNanos) {
@@ -237,6 +237,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 if (fixAgeSeconds >= 10) {
                     hasFix = false
                     gpsStatus = "GPS STALE · NO FRESH FIX"
+                    break
                 }
                 delay(1000L)
             }
@@ -299,7 +300,53 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         }
     }
 
+    // The dashed guide is a straight line to a manually chosen pin. Never send
+    // the coordinates to a routing service. Remove it when GPS becomes stale.
+    val guideLine = remember(mapView) { Polyline().apply {
+        outlinePaint.color = AndroidColor.parseColor("#FFE12242")
+        outlinePaint.strokeWidth = 4f * context.resources.displayMetrics.density
+        outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(26f, 14f), 0f)
+        outlinePaint.isAntiAlias = true
+    } }
+    DisposableEffect(mapView, destination) {
+        val map = mapView
+        val pin = destination?.let { target -> map?.let {
+            Marker(it).apply {
+                position = GeoPoint(target.latitude, target.longitude)
+                title = "Destination · direct guide"
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                icon = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    val px = (18 * context.resources.displayMetrics.density).toInt()
+                    setSize(px,px)
+                    setColor(AndroidColor.parseColor("#FFE12242"))
+                    setStroke(3, AndroidColor.WHITE)
+                }
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            }
+        } }
+        if (map != null && pin != null) {
+            map.overlays.add(guideLine)
+            map.overlays.add(pin)
+            map.postInvalidateOnAnimation()
+        }
+        onDispose {
+            if (map != null && pin != null) {
+                map.overlays.remove(guideLine)
+                map.overlays.remove(pin)
+                map.postInvalidateOnAnimation()
+            }
+        }
+    }
+    LaunchedEffect(mapView, destination, latitude, longitude, hasFix, accuracy, visible) {
+        val target = destination
+        guideLine.setPoints(if (visible && target != null && hasFix && accuracy <= 25f)
+            listOf(GeoPoint(latitude, longitude), GeoPoint(target.latitude,target.longitude)) else emptyList())
+        if (visible) mapView?.postInvalidateOnAnimation()
+    }
+
     LaunchedEffect(mapView, hasFix, latitude, longitude, accuracy, visible) {
+        if (!visible) return@LaunchedEffect
         val map = mapView ?: return@LaunchedEffect
         if (hasFix) {
             val point = GeoPoint(latitude, longitude)
@@ -329,16 +376,22 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         map.invalidate()
     }
 
-    LaunchedEffect(mapView, wardrive.fixes) {
+    LaunchedEffect(mapView, wardrive.fixes, visible) {
+        if (!visible) return@LaunchedEffect
         val map = mapView ?: return@LaunchedEffect
         syncRouteOverlay(map, wardrive.fixes)
     }
 
     LaunchedEffect(mapView, wardrive.fixes, config.showDensity, visible) {
         val map = mapView ?: return@LaunchedEffect
-        observationMarkers.forEach { map.overlays.remove(it) }
-        observationMarkers.clear()
-        if (config.showDensity && visible) wardrive.fixes.takeLast(80).forEach { fix ->
+        if (!visible) return@LaunchedEffect
+        val window = if (config.showDensity) wardrive.fixes.takeLast(80) else emptyList()
+        val retained = window.mapTo(mutableSetOf()) { it.timestamp }
+        (observationMarkers.keys - retained).forEach { stamp ->
+            observationMarkers.remove(stamp)?.let { map.overlays.remove(it) }
+        }
+        window.forEach { fix ->
+            if (fix.timestamp in observationMarkers) return@forEach
             val counts = fix.counts ?: return@forEach
             val marker = Marker(map).apply {
                 position = GeoPoint(fix.latitude, fix.longitude)
@@ -354,7 +407,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                 }
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
-            observationMarkers += marker
+            observationMarkers[fix.timestamp] = marker
             map.overlays.add(marker)
         }
         map.invalidate()
@@ -422,6 +475,14 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                             false
                         }
 
+                        overlays.add(MapEventsOverlay(object : MapEventsReceiver {
+                            override fun singleTapConfirmedHelper(p: GeoPoint) = false
+                            override fun longPressHelper(p: GeoPoint): Boolean {
+                                if (p.latitude !in -90.0..90.0 || p.longitude !in -180.0..180.0) return false
+                                viewModel.pin(Waypoint(p.latitude, p.longitude))
+                                return true
+                            }
+                        }))
                         val line = Polyline().apply {
                             outlinePaint.color = AndroidColor.parseColor("#FFFF3158")
                             outlinePaint.strokeWidth = 9f
@@ -437,16 +498,15 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                         val handler = Handler(Looper.getMainLooper()) { message ->
                             when (message.what) {
                                 MapTileProviderBase.MAPTILE_SUCCESS_ID -> {
-                                    tileSuccess += 1
-                                    mapStatus = "OPENSTREETMAP · ${tileSuccess} TILES LOADED"
+                                    tileSuccess = 1
+                                    mapStatus = "OpenStreetMap · tiles ready"
                                 }
                                 MapTileProviderBase.MAPTILE_FAIL_ID -> {
-                                    tileFailures += 1
-                                    if (tileSuccess == 0) mapStatus = "TILE REQUESTS FAILING · ${tileFailures}"
+                                    tileFailures = 1
+                                    if (tileSuccess == 0) mapStatus = "Tile request failed"
                                 }
                             }
-                            // This callback is inside MapView.apply; use its receiver directly.
-                            this@apply.invalidate()
+                            // MapView already schedules a redraw for tile completions.
                             true
                         }
                         tileProvider.getTileRequestCompleteHandlers().add(handler)
@@ -481,7 +541,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
         if (visible) {
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MapHud(gpsStatus, hasFix && accuracy <= 25f)
-                if (hasFix) MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
+                if (hasFix) {
+                    MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
+                    MapHud("${speed ?: "Speed —"} · ${if (followLocation) "Following" else "Follow paused"}")
+                }
                 else if (gpsStatus.contains("PERMISSION")) {
                     Button(onClick = { requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
                         Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Allow location") }
@@ -490,20 +553,31 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
                 Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-            ).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
                     color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
                 if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
-                Text("Receiver route · dots show recent sample counts within 5 s · © OpenStreetMap contributors",
+                Text(if (destination == null) "Long-press to set a destination · © OpenStreetMap contributors"
+                    else "Dashed red · direct to pin · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
                     fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val sample = wardrive.fixes.lastOrNull()?.counts
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (!running) "Survey paused · GPS only" else if (sample == null) "Scanning · waiting for a fresh route sample"
+                        else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
+                        fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
+                    ScanButton(viewModel, startScan)
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = {
                         followLocation = true
                         mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
                     }, enabled = hasFix) { Text("Recenter") }
+                    TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
+                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
                     TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
-                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("Export") }
+                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
+                    if (destination != null) TextButton(onClick = { viewModel.pin(null) }) { Text("Unpin") }
                     TextButton(onClick = { confirmClear = true },
                         enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
                 }
@@ -517,7 +591,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean = true) {
                     Text(when {
                         wardrive.isRecording -> "Stop recording"
                         saved -> "Clear saved route to record again"
-                        else -> "Record phone route"
+                        else -> "Start wardriving"
                     })
                 }
             }

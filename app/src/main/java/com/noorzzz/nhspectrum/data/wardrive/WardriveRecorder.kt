@@ -23,7 +23,14 @@ data class WardriveFix(
     val counts: RadioCounts? = null
 )
 
-data class RadioCounts(val wifi: Int, val ble: Int, val cell: Int)
+data class RadioCounts(
+    val wifi: Int, val ble: Int, val cell: Int, val remoteIdHints: Int? = null,
+    val wifiPeak: Int? = null, val blePeak: Int? = null, val cellPeak: Int? = null
+) {
+    fun json(): JSONObject = JSONObject().put("wifi", wifi).put("ble", ble).put("cell", cell)
+        .put("remote_id_hints_in_ble", remoteIdHints).put("wifi_peak_dbm", wifiPeak)
+        .put("ble_peak_dbm", blePeak).put("cell_peak_dbm", cellPeak)
+}
 
 data class WardriveSessionState(
     val isRecording: Boolean = false,
@@ -144,6 +151,10 @@ class WardriveRecorder(context: Context, storeName: String = "nhspectrum_wardriv
         }
     }
 
+    // Receiver coordinates and aggregate measurements only. Absent samples remain
+    // null so closed radios and old scans cannot be mistaken for empty air.
+    fun exportJson(): String = sessionJson(_state.value).toString()
+
     fun exportGeoJson(): String {
         val current = _state.value
         val features = JSONArray()
@@ -170,22 +181,36 @@ class WardriveRecorder(context: Context, storeName: String = "nhspectrum_wardriv
         return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
     }
 
+    private var lastCheckpoint = 0L
     private fun publish(value: WardriveSessionState) {
         _state.value = value
-        writes.trySend(value)
+        // Checkpoint long recordings at most once per ten fixes after the first.
+        // Stop and clear always persist immediately, including at the rolling cap.
+        if (!value.isRecording || value.fixes.size == 1 ||
+            (value.fixes.size < MAX_FIXES && value.fixes.size % 10 == 0) ||
+            (value.fixes.size == MAX_FIXES && value.fixes.last().timestamp - lastCheckpoint >= 10000L)) {
+            lastCheckpoint = value.fixes.lastOrNull()?.timestamp ?: 0L
+            writes.trySend(value)
+        }
     }
 
     private fun persist(value: WardriveSessionState): Boolean {
         if (value.fixes.isEmpty()) return prefs.edit().remove(KEY_SESSION).commit()
+        return prefs.edit().putString(KEY_SESSION, sessionJson(value).toString()).commit()
+    }
+
+    private fun sessionJson(value: WardriveSessionState): JSONObject {
         val fixes = JSONArray()
         for (fix in value.fixes) {
             val row = JSONObject().put("lat", fix.latitude).put("lon", fix.longitude)
                 .put("accuracy", fix.accuracyMeters).put("time", fix.timestamp)
-            fix.counts?.let { row.put("wifi", it.wifi).put("ble", it.ble).put("cell", it.cell) }
+                .put("speed_mps", fix.speedMetersPerSecond).put("speed_accuracy_mps", fix.speedAccuracyMetersPerSecond)
+                .put("signals", fix.counts?.json() ?: JSONObject.NULL)
             fixes.put(row)
         }
-        val root = JSONObject().put("distance_m", value.distanceMeters).put("fixes", fixes)
-        return prefs.edit().putString(KEY_SESSION, root.toString()).commit()
+        return JSONObject().put("schema", "nhspectrum.receiver.v2").put("distance_m", value.distanceMeters)
+            .put("time_unit", "unix_ms").put("accuracy_unit", "m").put("window_ms", 5000)
+            .put("fixes", fixes)
     }
 
     private fun load(): WardriveSessionState {
@@ -203,12 +228,16 @@ class WardriveRecorder(context: Context, storeName: String = "nhspectrum_wardriv
                     lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
                     !accuracy.isFinite() || accuracy <= 0f
                 ) return@mapNotNull null
+                val sample = x.optJSONObject("signals") ?: x
+                fun metric(key: String) = sample.optInt(key, Int.MIN_VALUE).takeIf { it in -160..0 }
                 WardriveFix(
                     lat, lon, accuracy, x.optLong("time"),
                     x.optDouble("speed_mps", Double.NaN).toFloat().takeIf { it.isFinite() && it >= 0f },
                     x.optDouble("speed_accuracy_mps", Double.NaN).toFloat().takeIf { it.isFinite() && it >= 0f },
-                    if (x.has("wifi") && x.has("ble") && x.has("cell"))
-                        RadioCounts(x.getInt("wifi"), x.getInt("ble"), x.getInt("cell")) else null
+                    if (sample.has("wifi") && sample.has("ble") && sample.has("cell"))
+                        RadioCounts(sample.getInt("wifi"), sample.getInt("ble"), sample.getInt("cell"),
+                            sample.optInt("remote_id_hints_in_ble", -1).takeIf { it >= 0 },
+                            metric("wifi_peak_dbm"), metric("ble_peak_dbm"), metric("cell_peak_dbm")) else null
                 )
             }.takeLast(MAX_FIXES)
             val distance = root.optDouble("distance_m", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0

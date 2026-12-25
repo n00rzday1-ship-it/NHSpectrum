@@ -20,7 +20,7 @@ import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
-fun OpsScreen(viewModel: ScannerViewModel, openConsole: () -> Unit) {
+fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: () -> Unit) {
     val context = LocalContext.current
     val inventory by viewModel.usbInventory.collectAsStateWithLifecycle()
     val connected by viewModel.espConnected.collectAsStateWithLifecycle()
@@ -79,6 +79,7 @@ fun OpsScreen(viewModel: ScannerViewModel, openConsole: () -> Unit) {
                 if (!it.allowsWroomUpdate) Text("Android updates unavailable for this profile", color = WarningColor)
             }
             Button(onClick = openConsole) { Text("Console and firmware") }
+            TextButton(onClick = openGuide) { Text("Field guide") }
             if (connected || waiting) OutlinedButton(onClick = viewModel::disconnectEsp32, enabled = !busy) {
                 Text(if (waiting) "Cancel connection" else "Disconnect")
             }

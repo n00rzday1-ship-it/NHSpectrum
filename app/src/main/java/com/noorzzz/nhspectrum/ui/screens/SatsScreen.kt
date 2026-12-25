@@ -65,8 +65,9 @@ fun SatsScreen() {
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { revision++ }
     LaunchedEffect(lastSatelliteMs) {
         if (lastSatelliteMs > 0) {
-            delay(10000L)
+            delay((lastSatelliteMs + 10000L - SystemClock.elapsedRealtime()).coerceIn(0L, 10000L))
             satellites = emptyList()
+            lastSatelliteMs = 0
             selectedSatellite = null
             status = "Waiting for recent GNSS measurements"
         }
@@ -108,6 +109,8 @@ fun SatsScreen() {
                         receiverLocation = null
                         receiverAccuracy = null
                         lastSatelliteMs = 0
+                        lastLocationMs = 0
+                        firstFixMs = null
                         status = "GNSS stopped · check Location and battery restrictions"
                     }
                     override fun onFirstFix(ttffMillis: Int) {
@@ -118,7 +121,7 @@ fun SatsScreen() {
                         // Vendor receivers can emit frequent status callbacks; throttle UI work
                         // and discard invalid measurement values before drawing the sky plot.
                         val now = SystemClock.elapsedRealtime()
-                        if (now - lastUiSnapshotAt < 1000L) return
+                        if (lastUiSnapshotAt != 0L && now - lastUiSnapshotAt < 250L) return
                         lastUiSnapshotAt = now
                         try {
                             val rows = (0 until gnssStatus.satelliteCount).mapNotNull { i ->
@@ -127,8 +130,8 @@ fun SatsScreen() {
                                 val azimuth = gnssStatus.getAzimuthDegrees(i)
                                 // Exclude below-horizon satellites and zero/invalid signal readings.
                                 if (!cn0.isFinite() || cn0 <= 0f ||
-                                    !elevation.isFinite() || elevation <= 0f ||
-                                    !azimuth.isFinite()
+                                    !elevation.isFinite() || elevation !in 0f..90f ||
+                                    !azimuth.isFinite() || azimuth !in 0f..360f || gnssStatus.getSvid(i) <= 0
                                 ) return@mapNotNull null
                                 LiveSatellite(
                                     id = gnssStatus.getSvid(i).toString(),
@@ -137,19 +140,22 @@ fun SatsScreen() {
                                     elevation = elevation.coerceIn(0f, 90f),
                                     azimuth = ((azimuth % 360f) + 360f) % 360f,
                                     usedInFix = gnssStatus.usedInFix(i),
-                                    carrierFrequencyHz = if (gnssStatus.hasCarrierFrequencyHz(i)) gnssStatus.getCarrierFrequencyHz(i) else null,
+                                    carrierFrequencyHz = if (gnssStatus.hasCarrierFrequencyHz(i)) runCatching { gnssStatus.getCarrierFrequencyHz(i) }.getOrNull()?.takeIf { it.isFinite() && it > 0 } else null,
                                     basebandCn0 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && gnssStatus.hasBasebandCn0DbHz(i))
-                                        runCatching { gnssStatus.getBasebandCn0DbHz(i) }.getOrNull() else null
+                                        runCatching { gnssStatus.getBasebandCn0DbHz(i) }.getOrNull()?.takeIf { it.isFinite() && it >= 0 } else null
                                 )
                             }
                                 // Some vendor GNSS stacks report one space vehicle more than once
                                 // (for example, separate signal-frequency entries). Collapse duplicates
                                 // before LazyColumn: duplicate stable keys can crash Compose.
                                 .groupBy { "${it.constellation}-${it.id}" }
-                                .mapNotNull { (_, sameSatellite) -> sameSatellite.maxByOrNull { it.cn0 } }
+                                .mapNotNull { (_, sameSatellite) -> sameSatellite.maxWithOrNull(compareBy<LiveSatellite> { it.usedInFix }.thenBy { it.cn0 }) }
                                 .sortedWith(compareByDescending<LiveSatellite> { it.usedInFix }.thenByDescending { it.cn0 })
                             lastSatelliteMs = now
                             if (rows != satellites) satellites = rows
+                            selectedSatellite = selectedSatellite?.let { old ->
+                                rows.firstOrNull { it.constellation == old.constellation && it.id == old.id }
+                            }
                             val nextStatus = if (rows.isEmpty()) "GPS active · waiting for satellite measurements" else "Live GNSS · ${rows.size} satellites in view"
                             if (status != nextStatus) status = nextStatus
                         } catch (e: Exception) {
@@ -194,7 +200,7 @@ fun SatsScreen() {
     ) {
         item(key = "gnss_header") {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("GNSS sky view", color = SatColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                Text("LIVE GNSS SKY VIEW", color = SatColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(status, color = TextMuted, fontSize = 13.sp)
                 if (status == "Precise location permission required" || status == "Location permission denied by Android") {
@@ -204,7 +210,8 @@ fun SatsScreen() {
                 firstFixMs?.let { Text("GNSS time to first fix: ${it} ms", color = TextDim, fontSize = 13.sp) }
                 receiverLocation?.let { Text("Phone GPS fix · " + it, color = Accent, fontSize = 13.sp) }
                 receiverAccuracy?.let { Text("Position accuracy · ±${it.toInt()} m", color = TextDim, fontSize = 13.sp) }
-                Spacer(Modifier.height(14.dp))
+                Text("N ↑   ·   East →   ·   Zenith at center", color = TextDim, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
                 Canvas(Modifier.size(240.dp)) {
                     val cx = size.width / 2f
                     val cy = size.height / 2f
@@ -217,7 +224,7 @@ fun SatsScreen() {
                         val angle = Math.toRadians((sat.azimuth - 90f).toDouble())
                         val point = Offset(cx + cos(angle).toFloat() * distance, cy + sin(angle).toFloat() * distance)
                         val color = if (sat.usedInFix) SuccessColor else if (sat.cn0 >= 25f) SatColor else WarningColor
-                        drawCircle(color, if (sat.usedInFix) 6f else 4.5f, point)
+                        drawCircle(color, if (sat.usedInFix) 4.dp.toPx() else 3.dp.toPx(), point)
                     }
                 }
                 Spacer(Modifier.height(12.dp))

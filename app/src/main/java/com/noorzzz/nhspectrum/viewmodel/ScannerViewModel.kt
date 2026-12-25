@@ -1,6 +1,7 @@
 package com.noorzzz.nhspectrum.viewmodel
 
 import android.Manifest
+import com.noorzzz.nhspectrum.data.models.*
 import android.app.Application
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -52,6 +53,22 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val wifiStatus = repo.wifiStatus
     val cellStatus = repo.cellStatus
     val history = repo.history
+    private val _destination = MutableStateFlow<Waypoint?>(null)
+    val destination = _destination.asStateFlow()
+    private val _guidance = MutableStateFlow<Guidance?>(null)
+    private val _receiver = MutableStateFlow<Waypoint?>(null)
+    val receiver = _receiver.asStateFlow()
+    val guidance = _guidance.asStateFlow()
+    fun pin(point: Waypoint?) {
+        _guidance.value = null
+        _destination.value = point
+    }
+    fun updateGuide(point: Waypoint?, accuracy: Float) {
+        _receiver.value = point
+        val goal = destination.value
+        _guidance.value = if (point != null && goal != null && accuracy in 0.01f..25f)
+            guide(point, goal, accuracy) else null
+    }
     val storageError = wardrive.storageError
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
@@ -163,9 +180,13 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         if (!running.value) return null
         val data = snapshot.value
         fun close(time: Long) = time > 0 && kotlin.math.abs(time - timestamp) <= 5_000L
-        val counts = RadioCounts(data.wifi.count { close(it.lastSeen) }, data.ble.count { close(it.lastSeen) },
-            data.cell.count { close(it.lastSeen) })
-        return counts.takeIf { it.wifi + it.ble + it.cell > 0 }
+        val wifi = data.wifi.filter { close(it.lastSeen) }
+        val ble = data.ble.filter { close(it.lastSeen) }
+        val cell = data.cell.filter { close(it.lastSeen) }
+        if (wifi.isEmpty() && ble.isEmpty() && cell.isEmpty()) return null
+        return RadioCounts(wifi.size, ble.size, cell.size, data.drones.count { close(it.lastSeen) },
+            wifi.maxOfOrNull { it.rssi }, ble.maxOfOrNull { it.rssi },
+            cell.map { it.rsrp }.filter { it in -160..-1 }.maxOrNull())
     }
 
     fun startWardriving(latitude: Double, longitude: Double, accuracyMeters: Float, timestamp: Long): Boolean {
@@ -192,6 +213,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 speedAccuracyMetersPerSecond, countsAt(timestamp))
     }
 
+    fun exportWardriveJson() = wardrive.exportJson()
     fun exportWardriveGeoJson(): String = wardrive.exportGeoJson()
 
     fun connectEsp32(deviceId: Int? = null) {
@@ -307,6 +329,17 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Local help/device commands never require a connected board. */
+    private fun describeUsb() {
+        refreshUsb()
+        val inventory = usbInventory.value
+        addTerminalLine(inventory.status)
+        inventory.entries.forEach {
+            addTerminalLine("${it.name} · ${it.ids} · ${it.driver ?: "No serial driver"} · ${if (it.granted) "granted" else "permission required"}")
+        }
+        espProfile.value?.let { addTerminalLine("Protocol v1 · ${it.chip} · ${it.firmware} · ${it.capacity ?: "unknown"} bytes") }
+            ?: addTerminalLine("Chip unconfirmed. Use /connect for a single adapter or select a port in Hardware.")
+    }
+
     fun sendCommand(raw: String) {
         if (_firmwareBusy.value) return
         val command = raw.trim().take(180)
@@ -316,6 +349,26 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
         when {
             normalized in setOf("/help", "help", "?") -> printHelp()
+            normalized == "/detect" -> describeUsb()
+            normalized == "/connect" -> { refreshUsb(); connectEsp32() }
+            normalized == "/disconnect" -> disconnectEsp32()
+            normalized == "/wifi" -> {
+                addTerminalLine("Wi-Fi · ${if (settings.value.wifi) wifiStatus.value else "Off"}")
+                val data = snapshot.value.wifi
+                val legacy = data.count { it.security == "OPEN" || it.security.contains("WEP") || it.ciphers.contains("TKIP") }
+                addTerminalLine("Local review · $legacy open or legacy advertisements out of ${data.size}. Verify your router configuration.")
+            }
+            normalized == "/ble" -> {
+                val data = snapshot.value.ble
+                addTerminalLine("BLE · ${if (settings.value.bluetooth) bleStatus.value else "Off"}")
+                addTerminalLine("${data.size} recent · ${data.count { it.connectable == true }} connectable · ${data.count { it.serviceUuids.isNotEmpty() }} advertise services. No pairing performed.")
+            }
+            normalized == "/alerts" -> {
+                if (espProfile.value?.firmware?.startsWith("huntware-wroom32-health-") == true)
+                    addTerminalLine("This diagnostics build has no radio monitor.")
+                else if (!espReady.value) addTerminalLine("Connect a compatible passive companion for live deauth and disassociation counters.")
+                else sendFirmwareCommand("status")
+            }
             normalized == "clear" -> _terminalLines.value = listOf("HUNTWARE // console cleared", "Type /help for commands.")
             normalized in setOf("devices", "device list") -> printDevices()
             normalized.startsWith("select ") -> selectDevice(command.substringAfter(' ').trim())
@@ -363,6 +416,13 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun printHelp() {
+        listOf("SECTION|NHSpectrum · USB and diagnostics",
+            "CMD|/detect|Refresh USB drivers, permissions and reported chip",
+            "CMD|/connect · /disconnect|Request a serial link or close it",
+            "CMD|/firmware|Review a trusted WROOM ZIP before sector erase and install",
+            "CMD|/wifi · /ble|Review phone radio health and current readings",
+            "CMD|/alerts|Read passive deauth and disassociation totals on supported firmware"
+        ).forEach(::addTerminalLine)
         if (esp32.profile.value?.firmware?.startsWith("huntware-wroom32-health-") == true) {
             addTerminalLine("Diagnostics firmware · radio off")
             addTerminalLine("Commands · hello, status, self-test, about, clear")
@@ -380,16 +440,13 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             "SECTION|FIRMWARE COMMANDS · requires LINK READY",
             "CMD|status|Read firmware and monitor status",
             "CMD|self-test|Run firmware-side health checks",
-            "CMD|scan start|Start passive Wi-Fi management observation",
+            "CMD|scan start|Listen for Wi-Fi management events including deauthentication",
             "CMD|scan stop / stopscan / scanstop|Stop passive observation",
             "CMD|hello|Repeat protocol handshake",
             "CMD|lab tests|Run synthetic detector-path tests",
             "CMD|lab simulate deauth|Simulate deauth alert · no RF transmission",
             "CMD|lab simulate evil-twin|Simulate SSID/security mismatch",
             "CMD|lab simulate ble-flood|Simulate BLE rate alert",
-            "SECTION|ALIASES",
-            "CMD|scanap|Alias for scan start",
-            "CMD|stopscan|Alias for scan stop",
             "SECTION|SAFETY",
             "CMD|Passive only|No attack transmission · lab events are synthetic"
         ).forEach(::addTerminalLine)

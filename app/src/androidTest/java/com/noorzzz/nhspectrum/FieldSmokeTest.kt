@@ -21,11 +21,11 @@ class FieldSmokeTest {
             ui.onAllNodesWithText("Start scan").fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithText("Start scan").assertIsDisplayed()
-        ui.onNodeWithText("Signal strength by age").assertExists()
+        ui.onNodeWithText("RADAR PAUSED").assertExists()
     }
 
     private fun tab(title: String) {
-        ui.onNode(hasText(title) and hasClickAction()).performClick()
+        ui.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
         ui.waitForIdle()
     }
 
@@ -35,33 +35,38 @@ class FieldSmokeTest {
         ui.onNodeWithText("Channels").performScrollTo().performClick()
         ui.onNodeWithText("Channel history").assertExists()
         ui.onNodeWithText("Export all bands · CSV").assertIsNotEnabled()
-        tab("Hardware")
+        tab("HARDWARE")
         ui.onNodeWithText("USB host").assertExists()
         ui.onNodeWithText("Console and firmware").performScrollTo().performClick()
         ui.onNodeWithText("Firmware").performClick()
         ui.onNodeWithText("Review update").assertIsNotEnabled()
         ui.onNodeWithText("Close").performClick()
-        tab("More")
+        ui.onNodeWithText("/help").performClick()
+        ui.onNodeWithText("Follow").assertExists()
+        tab("SATELLITES")
+        ui.onNodeWithText("LIVE GNSS SKY VIEW").assertExists()
+        tab("HARDWARE")
         ui.onNodeWithText("Field guide").performScrollTo().performClick()
         ui.onNodeWithText("Scan status").performClick()
         ui.onNodeWithText("Phone scans are paused", substring = true).assertExists()
-        tab("Overview")
+        tab("RADAR")
         ui.activityRule.scenario.recreate()
         overview()
     }
 
     @Test fun offlineMapWithNoLocationDoesNotRecord() {
         overview()
-        tab("More")
-        ui.onNodeWithText("SETTINGS").performScrollTo().performClick()
+        tab("SETTINGS")
         ui.onNodeWithText("Use cached map tiles only").performScrollTo().performClick().assertIsOn()
         tab("MAP")
         ui.onNodeWithText("Allow location").assertExists()
-        ui.onNodeWithText("Record phone route").assertIsNotEnabled()
+        ui.onNodeWithText("Start wardriving").assertIsNotEnabled()
+        ui.onNodeWithText("JSON").assertIsNotEnabled()
+        ui.onNodeWithText("GeoJSON").assertIsNotEnabled()
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         ui.onNodeWithText("Offline · cached tiles only").assertExists()
-        tab("Overview")
+        tab("RADAR")
     }
 
     @Test fun routeExportHasValidGeometryAndNoDeviceIdentifiers() {
@@ -77,6 +82,13 @@ class FieldSmokeTest {
             recorder.updateFix(1.0001, 2.0, 4f, 3000L)
             recorder.updateFix(1.0002, 2.0, 40f, 5000L)
             recorder.stop()
+            val survey = JSONObject(recorder.exportJson())
+            assertEquals("nhspectrum.receiver.v2", survey.getString("schema"))
+            val fixes = survey.getJSONArray("fixes")
+            assertEquals(2, fixes.length())
+            assertEquals(3, fixes.getJSONObject(0).getJSONObject("signals").getInt("wifi"))
+            assertTrue(fixes.getJSONObject(1).isNull("signals"))
+            assertFalse(survey.toString().contains("bssid"))
             val features = JSONObject(recorder.exportGeoJson()).getJSONArray("features")
             assertEquals(2, features.length())
             val props = features.getJSONObject(0).getJSONObject("properties")

@@ -61,7 +61,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
                         ?: error("Cannot open destination")
                 }.isSuccess
             }
-            Toast.makeText(context, if (saved) "Crash report exported" else "No crash report found or export failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, if (saved) context.getString(R.string.report_saved) else context.getString(R.string.report_error), Toast.LENGTH_LONG).show()
         }
     }
     val languages = remember {
@@ -90,7 +90,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
     var accentName by remember { mutableStateOf(prefs.getString("accent_name", "Teal") ?: "Teal") }
     var languageMenu by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
+
 
 
     LaunchedEffect(Unit) {
@@ -104,18 +104,18 @@ fun SettingsScreen(vm: ScannerViewModel) {
         Text(stringResource(R.string.settings_title), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text(stringResource(R.string.settings_intro), color = TextMuted, fontSize = 14.sp)
 
-        SettingsSection("Scan sources") {
-            Text("Changes to scan sources or interval pause scanning. Start again to apply. Backgrounding stops both phone scans and recording.", color = TextDim, fontSize = 13.sp)
+        SettingsSection(stringResource(R.string.scan_sources)) {
+            Text(stringResource(R.string.sources_note), color = TextDim, fontSize = 13.sp)
             Choice("Wi-Fi", config.wifi) { vm.configure(config.copy(wifi = it)) }
             Choice("Bluetooth LE", config.bluetooth) { vm.configure(config.copy(bluetooth = it)) }
-            Choice("Cellular · phone permission", config.cellular) { vm.configure(config.copy(cellular = it)) }
-            Choice("Battery saver · 60 s Wi-Fi and modem interval", config.economy) { vm.configure(config.copy(economy = it)) }
+            Choice(stringResource(R.string.cellular), config.cellular) { vm.configure(config.copy(cellular = it)) }
+            Choice(stringResource(R.string.saver), config.economy) { vm.configure(config.copy(economy = it)) }
         }
-        SettingsSection("Map and display") {
-            Choice("Use cached map tiles only", config.offlineMap) { vm.configure(config.copy(offlineMap = it)) }
-            Choice("Show receiver sample counts", config.showDensity) { vm.configure(config.copy(showDensity = it)) }
-            Choice("Refresh radar age every 5 s", config.quietDisplay) { vm.configure(config.copy(quietDisplay = it)) }
-            Text("Online tiles disclose the viewed area to OpenStreetMap. Offline mode uses available cached tiles.", fontSize = 13.sp, color = TextDim)
+        SettingsSection(stringResource(R.string.display_group)) {
+            Choice(stringResource(R.string.cached), config.offlineMap) { vm.configure(config.copy(offlineMap = it)) }
+            Choice(stringResource(R.string.samples), config.showDensity) { vm.configure(config.copy(showDensity = it)) }
+            Choice(stringResource(R.string.reduce_motion), config.quietDisplay) { vm.configure(config.copy(quietDisplay = it)) }
+            Text(stringResource(R.string.tiles_note), fontSize = 13.sp, color = TextDim)
         }
         SettingsSection(stringResource(R.string.settings_language)) {
             Box {
@@ -161,30 +161,26 @@ fun SettingsScreen(vm: ScannerViewModel) {
             TextButton(onClick = {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:" + context.packageName)))
-            }) { Text("Manage Android permissions") }
+            }) { Text(stringResource(R.string.permissions)) }
             TextButton(onClick = { vm.clearReadings()
                 Toast.makeText(context, "Scans paused and memory cleared", Toast.LENGTH_SHORT).show()
-            }) { Text("Pause and clear readings, history and console") }
-            Text("Use Map to delete the saved route. Clearing memory leaves exported files in place.", color = TextDim, fontSize = 13.sp)
+            }) { Text(stringResource(R.string.clear_readings)) }
+            Text(stringResource(R.string.clear_note), color = TextDim, fontSize = 13.sp)
             SettingsRow(stringResource(R.string.settings_disclaimer), stringResource(R.string.settings_view), Modifier.clickable { showDisclaimer = true })
             Text(stringResource(R.string.settings_privacy_help), color = TextMuted, fontSize = 13.sp)
         }
 
-        SettingsSection("Diagnostics") {
-            SettingsRow("Export last crash report", "TXT", Modifier.clickable {
+        SettingsSection(stringResource(R.string.diagnostics)) {
+            SettingsRow(stringResource(R.string.export_report), "TXT", Modifier.clickable {
                 val report = File(context.filesDir, "nhspectrum-last-crash.txt")
                 if (report.exists()) crashLogLauncher.launch("NHSpectrum-crash-log.txt")
-                else Toast.makeText(context, "No crash report saved", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(context, context.getString(R.string.no_report), Toast.LENGTH_SHORT).show()
             })
-            Text("If a screen closes unexpectedly, export this report and share it for diagnosis.", color = TextMuted, fontSize = 13.sp)
+            Text(stringResource(R.string.report_note), color = TextMuted, fontSize = 13.sp)
         }
 
-        SettingsSection(stringResource(R.string.settings_about)) {
-            SettingsRow(stringResource(R.string.settings_developer), "Noorzzz")
-            SettingsRow(stringResource(R.string.settings_application), "NHSpectrum")
-            SettingsRow(stringResource(R.string.settings_platform), "Android 10+ · capability-dependent")
-            SettingsRow(stringResource(R.string.settings_about_app), stringResource(R.string.settings_view), Modifier.clickable { showAbout = true })
-        }
+        Text("NHSpectrum ${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME} · created by Noorzzz/Hiddie",
+            color = TextDim, fontSize = 12.sp)
         Text(stringResource(R.string.settings_footer), color = TextMuted, fontSize = 9.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp))
     }
@@ -203,15 +199,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
             confirmButton = { TextButton(onClick = { showDisclaimer = false }) { Text(stringResource(R.string.settings_disclaimer_confirm), color = Accent) } }
         )
     }
-    if (showAbout) {
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            containerColor = Panel,
-            title = { Text("NHSpectrum", color = Accent, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.settings_about_text), color = TextDim, fontSize = 14.sp) },
-            confirmButton = { TextButton(onClick = { showAbout = false }) { Text(stringResource(R.string.close), color = Accent) } }
-        )
-    }
+
 }
 
 @Composable

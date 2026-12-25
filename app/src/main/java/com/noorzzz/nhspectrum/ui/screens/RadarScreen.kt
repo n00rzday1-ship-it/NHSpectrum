@@ -1,5 +1,22 @@
 package com.noorzzz.nhspectrum.ui.screens
 
+import android.hardware.*
+import android.view.Surface as DisplayRotation
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.style.TextOverflow
+import com.noorzzz.nhspectrum.R
+import com.noorzzz.nhspectrum.data.models.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -48,102 +65,272 @@ internal fun Choices(options: List<String>, selected: Int, onChange: (Int) -> Un
     }
 }
 
-private data class Reading(val dbm: Int, val time: Long)
-private data class Group(val name: String, val color: Color, val data: List<Reading>, val status: String)
+internal enum class RadioIcon { WIFI, BLE, CELL, DRONE, HEART, FITNESS, THERMOMETER, HID, AUDIO, WEATHER, CYCLING, BEACON }
+
+internal fun bleIcon(services: List<String>): RadioIcon {
+    fun has(id: String) = services.any { it.equals("0000$id-0000-1000-8000-00805f9b34fb", true) }
+    return when {
+        has("180d") -> RadioIcon.HEART
+        has("1816") || has("1818") -> RadioIcon.CYCLING
+        has("1826") || has("1814") -> RadioIcon.FITNESS
+        has("1809") -> RadioIcon.THERMOMETER
+        has("1812") -> RadioIcon.HID
+        has("184e") || has("1850") -> RadioIcon.AUDIO
+        has("181a") -> RadioIcon.WEATHER
+        has("feaa") -> RadioIcon.BEACON
+        else -> RadioIcon.BLE
+    }
+}
 
 @Composable
-fun RadarScreen(viewModel: ScannerViewModel) {
-    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
-    val running by viewModel.running.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val wifi by viewModel.wifiStatus.collectAsStateWithLifecycle()
-    val cell by viewModel.cellStatus.collectAsStateWithLifecycle()
-    val ble by viewModel.bleStatus.collectAsStateWithLifecycle()
-    val ready by viewModel.espReady.collectAsStateWithLifecycle()
-    val connected by viewModel.espConnected.collectAsStateWithLifecycle()
-    val groups = remember(snapshot, wifi, ble, cell, settings) {
-        listOf(
-            Group("Wi-Fi", WifiColor, snapshot.wifi.map { Reading(it.rssi,it.lastSeen) }, if (settings.wifi) wifi else "Off"),
-            Group("BLE", BleColor, snapshot.ble.map { Reading(it.rssi,it.lastSeen) }, if (settings.bluetooth) ble else "Off"),
-            Group("Cell", CellColor, snapshot.cell.map { Reading(it.rsrp,it.lastSeen) }, if (settings.cellular) cell else "Off"),
-            Group("Remote ID", DroneColor, snapshot.drones.map { Reading(it.rssi,it.lastSeen) }, "Subset of BLE · frame hints only")
-        )
-    }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running, settings.quietDisplay) {
-        while (running) {
-            now = System.currentTimeMillis()
-            delay(if (settings.quietDisplay) 5_000L else 1_000L)
+internal fun RadioGlyph(kind: RadioIcon, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
+    if (kind == RadioIcon.DRONE) {
+        Canvas(modifier) {
+            val u = size.minDimension / 24
+            drawLine(color, Offset(5*u,5*u),Offset(19*u,19*u),2*u)
+            drawLine(color, Offset(5*u,19*u),Offset(19*u,5*u),2*u)
+            drawCircle(color,3*u)
+            for (x in listOf(5,19)) for (y in listOf(5,19)) {
+                drawCircle(color,3.7f*u, Offset(x*u,y*u), style = Stroke(1.8f*u))
+            }
         }
+        return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (!running) {
-            Text("Scanning is paused. Start a foreground scan only where authorized. Select sources in More → Settings.",
-                color = TextDim, fontSize = 14.sp)
-        }
-        FieldPanel("Signal strength by age") {
-            Choices(listOf("All") + groups.map { it.name }, filter) { filter = it }
-            val visible = groups.filterIndexed { i, _ -> filter == 0 || filter == i+1 }
-            val empty = visible.all { it.data.isEmpty() }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(236.dp).semantics {
-                    contentDescription = "Strength by age. Counts and strongest values below."
-                }) {
-                    val r = size.minDimension * .46f
-                    for (i in 1..4) drawCircle(Border, r*i/4, style = Stroke(1.dp.toPx()))
-                    for (i in 0..11) {
-                        val a = i * Math.PI / 6
-                        val tick = Offset(cos(a).toFloat(), sin(a).toFloat())
-                        drawLine(if (i == 9) Accent else TextMuted, center + tick * r, center + tick * (r+5.dp.toPx()), 1.dp.toPx())
-                    }
-                    groups.forEachIndexed { i, group ->
-                        if (filter != 0 && filter != i+1) return@forEachIndexed
-                        group.data.forEach { reading ->
-                            val age = now - reading.time
-                            if (age !in 0L..120_000L) return@forEach
-                            val angle = Math.PI * (age / 60_000.0 - .5)
-                            val radius = r * ((-reading.dbm) / 160f).coerceIn(0f, 1f)
-                            val p = center + Offset(cos(angle).toFloat(),sin(angle).toFloat()) * radius
-                            val d = 4.dp.toPx()
-                            when (i) {
-                                0 -> drawCircle(group.color, d, p)
-                                1 -> drawRect(group.color, p - Offset(d,d), Size(d*2,d*2))
-                                2 -> drawCircle(group.color, d*1.4f, p, style = Stroke(2.dp.toPx()))
-                                else -> {
-                                    drawLine(group.color,p-Offset(d,0f),p+Offset(d,0f),2.dp.toPx())
-                                    drawLine(group.color,p-Offset(0f,d),p+Offset(0f,d),2.dp.toPx())
-                                }
+    val glyph = when (kind) {
+        RadioIcon.WIFI -> Icons.Outlined.Wifi
+        RadioIcon.CELL -> Icons.Outlined.CellTower
+        RadioIcon.HEART -> Icons.Outlined.MonitorHeart
+        RadioIcon.FITNESS -> Icons.Outlined.FitnessCenter
+        RadioIcon.THERMOMETER -> Icons.Outlined.Thermostat
+        RadioIcon.HID -> Icons.Outlined.Keyboard
+        RadioIcon.AUDIO -> Icons.Outlined.Headphones
+        RadioIcon.WEATHER -> Icons.Outlined.Cloud
+        RadioIcon.CYCLING -> Icons.Outlined.DirectionsBike
+        RadioIcon.BEACON -> Icons.Outlined.Sensors
+        else -> Icons.Outlined.Bluetooth
+    }
+    Icon(glyph, null, modifier, tint = color)
+}
+
+private data class Reading(val group: Int, val key: String, val name: String, val detail: String,
+    val icon: RadioIcon, val dbm: Int?, val seen: Long) {
+    val metric get() = dbm?.let { "$it dBm" } ?: "No dBm"
+}
+private val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
+private val labels = listOf("WI-FI","BLE","CELL","DRONE")
+
+private fun ScanSnapshot.readings() = buildList {
+    wifi.forEach { add(Reading(0, "w"+it.id, it.ssid.ifBlank { "Hidden network" },
+        "${it.band} · CH ${it.channel.takeIf { n -> n > 0 } ?: "—"} · ${it.security}", RadioIcon.WIFI, it.rssi, it.lastSeen)) }
+    ble.forEach { add(Reading(1, "b"+it.id, it.name.ifBlank { "Bluetooth LE" },
+        "BLE · ${it.serviceUuids.size} advertised services", bleIcon(it.serviceUuids), it.rssi, it.lastSeen)) }
+    cell.forEach { add(Reading(2, "c"+it.id, it.operator.ifBlank { "Cellular" },
+        "${it.type} · ${if (it.registered) "Serving" else "Neighbor"} · RSRP",
+        RadioIcon.CELL, it.rsrp.takeIf { n -> n in -160..-1 }, it.lastSeen)) }
+    drones.forEach { add(Reading(3, "d"+it.id, it.model, "Remote ID hint · unverified BLE subset",
+        RadioIcon.DRONE, it.rssi, it.lastSeen)) }
+}
+
+@Composable
+fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val running by vm.running.collectAsStateWithLifecycle()
+    val config by vm.settings.collectAsStateWithLifecycle()
+    val wifi by vm.wifiStatus.collectAsStateWithLifecycle()
+    val ble by vm.bleStatus.collectAsStateWithLifecycle()
+    val cell by vm.cellStatus.collectAsStateWithLifecycle()
+    val goal by vm.destination.collectAsStateWithLifecycle()
+    val guide by vm.guidance.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableIntStateOf(-1) }
+    var picked by remember { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val all = remember(snapshot) { snapshot.readings() }
+    val filtered = remember(all,filter) { all.filter { filter == -1 || it.group == filter } }
+    val pages = maxOf(1,(filtered.size + 15) / 16)
+    val current = page.coerceAtMost(pages - 1)
+    val shown = filtered.drop(current*16).take(16)
+    val selected = shown.find { it.key == picked }
+    val heading = if (goal != null) trueHeading(vm) else null
+    val direction = guide?.let { g -> heading?.takeIf { g.distance > g.uncertainty }?.let { relativeBearing(g.bearing,it) } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val plotSize = minOf(maxWidth - 24.dp, maxOf(maxHeight - 242.dp, 252.dp), 510.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                labels.forEachIndexed { i, name ->
+                    val color = colors[i]
+                    Surface(onClick = { filter = if (filter == i) -1 else i; picked = null; page = 0 },
+                        modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
+                        color = if (filter == i) color.copy(alpha = .18f) else Panel) {
+                        Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioGlyph(RadioIcon.values()[i], color, Modifier.size(16.dp))
+                                Text(" ${all.count { it.group == i }}", color = color, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             }
+                            Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .7.sp)
                         }
                     }
                 }
-                if (empty) Text(if (running) "Waiting for readings" else "Paused", color = TextDim)
             }
-            Text("Top = now · clockwise = 120 seconds. Rings mark −40, −80, −120 and −160 dBm. Stronger readings sit closer to the centre.",
-                fontSize = 12.sp, lineHeight = 18.sp, color = TextDim)
-            Text("No bearing or distance measured", fontSize = 12.sp, color = Accent)
-        }
-        FieldPanel("Android sources") {
-            groups.forEachIndexed { i, group ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${listOf("●","■","○","+")[i]}  ${group.name}  ·  ${group.data.size}",
-                            color = group.color, fontWeight = FontWeight.Medium)
-                        Text(group.status, color = TextDim, fontSize = 12.sp, lineHeight = 17.sp)
-                    }
-                    group.data.maxOfOrNull { it.dbm }?.let {
-                        Text("$it dBm", color = TextPrimary, modifier = Modifier.padding(start = 6.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
+                        fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (running) "Tap an icon for details" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
+                }
+                ScanButton(vm, start)
+            }
+            RadarPlot(plotSize, shown, running && !config.quietDisplay, picked, direction) {
+                picked = if (picked == it) null else it
+            }
+            if (goal != null) {
+                val g = guide
+                Text(when {
+                    g == null -> "Destination pinned · waiting for GPS ±25 m or better"
+                    g.distance <= g.uncertainty -> "Within GPS accuracy of destination"
+                    direction == null -> "Pin · %.0f m · %.0f° true · compass unavailable".format(g.distance,g.bearing)
+                    else -> "Red arrow · map pin · %.0f m · ±%.0f m".format(g.distance,g.uncertainty)
+                }, color = ThreatColor, fontSize = 12.sp)
+            }
+            if (selected != null) {
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(config.quietDisplay) {
+                    while (true) { now = System.currentTimeMillis(); delay(if (config.quietDisplay) 5000L else 1000L) }
+                }
+                Surface(color = Panel, shape = MaterialTheme.shapes.medium) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioGlyph(selected.icon, colors[selected.group])
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(selected.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextPrimary)
+                            Text(selected.detail, color = TextDim, fontSize = 12.sp)
+                        }
+                        Column {
+                            Text(selected.metric, color = colors[selected.group])
+                            Text("${(now-selected.seen).coerceAtLeast(0)/1000}s ago", color = TextDim, fontSize = 12.sp)
+                        }
                     }
                 }
             }
-            Text("Strongest recent reading per source · cell uses RSRP, others use RSSI",
-                fontSize = 12.sp, color = TextDim)
-        }
-        FieldPanel("USB companion") {
-            Text(when { ready -> "Protocol v1 reported"; connected -> "Serial open · awaiting identification"
-                else -> "No active link" }, color = if (ready) SuccessColor else TextDim)
+            if (pages > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = current > 0, onClick = { page = current - 1; picked = null }) { Text("Previous") }
+                Text("${current+1} / $pages · ${filtered.size} readings", color = TextDim, fontSize = 12.sp)
+                TextButton(enabled = current+1 < pages, onClick = { page = current + 1; picked = null }) { Text("Next") }
+            }
+            Text("Stronger signals sit closer to center. Angles separate icons and do not indicate direction.",
+                fontSize = 12.sp, lineHeight = 16.sp, color = TextDim, modifier = Modifier.padding(vertical = 8.dp))
+            FieldPanel(stringResource(R.string.scan_sources)) {
+                listOf(if (config.wifi) wifi else "Off", if (config.bluetooth) ble else "Off",
+                    if (config.cellular) cell else "Off", "Remote ID hints · included in BLE").forEachIndexed { i, status ->
+                    Text("${labels[i]}  ·  $status", color = colors[i], fontSize = 12.sp)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun RadarPlot(diameter: androidx.compose.ui.unit.Dp, shown: List<Reading>, sweeping: Boolean,
+    selected: String?, direction: Double?, pick: (String) -> Unit) {
+    val sweep = if (sweeping) rememberInfiniteTransition(label = "Sweep").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "Angle") else null
+    val radius = diameter / 2 - 21.dp
+    Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = radius.toPx()
+            val bounds = Offset(center.x - r, center.y - r)
+            val area = Size(2*r, 2*r)
+            drawCircle(Brush.radialGradient(listOf(Accent.copy(alpha = .08f), Panel.copy(alpha = .3f)), radius = r), r)
+            for (i in 1..4) drawCircle(Accent.copy(alpha = if (i == 4) .46f else .16f), i*r/4, style = Stroke(1.dp.toPx()))
+            repeat(60) { i ->
+                rotate(i * 6f) {
+                    drawLine(if (i % 5 == 0) Accent.copy(alpha = .7f) else Border,
+                        Offset(center.x,center.y-r),Offset(center.x,center.y-r + (if (i % 5 == 0) 6.dp else 3.dp).toPx()), 1.dp.toPx())
+                }
+            }
+            drawLine(Border,Offset(center.x-r,center.y), Offset(center.x+r, center.y))
+            drawLine(Border,Offset(center.x,center.y-r), Offset(center.x,center.y+r))
+            sweep?.let { angle ->
+                rotate(angle.value) {
+                    drawArc(Brush.sweepGradient(0f to Color.Transparent,.86f to Color.Transparent,
+                        1f to Accent.copy(alpha = .24f)), -50f, 50f, true, bounds, area)
+                    drawLine(Accent.copy(alpha = .8f), center, Offset(center.x+r, center.y), 1.dp.toPx())
+                }
+            }
+            drawCircle(Accent.copy(alpha = .17f), 9.dp.toPx())
+            drawCircle(Accent, 3.dp.toPx())
+        }
+        // Allocate distinct slots around the measured ring. A full sector spills to
+        // its nearest free neighbor so collocated icons remain independently tappable.
+        val slots = remember(shown, radius) {
+            val occupied = mutableListOf<Offset>()
+            shown.map { item ->
+                val d = radius.value * strengthRadius(item.dbm, item.group == 2)
+                val start = Math.floorMod(item.key.hashCode(), 72)
+                val options = (0 until 72).map { i ->
+                    val theta = Math.toRadians(5.0 * (start + (if (i%2 == 0) -i/2 else (i+1)/2)))
+                    Offset(d*cos(theta).toFloat(), d*sin(theta).toFloat())
+                }
+                fun spacing(o: Offset) = occupied.minOfOrNull { (it-o).getDistance() } ?: 1000f
+                val point = options.firstOrNull { spacing(it) >= 34f } ?: options.maxBy { spacing(it) }
+                occupied.add(point)
+                point
+            }
+        }
+        shown.forEachIndexed { i, item ->
+            val color = colors[item.group]
+            val pos = slots[i]
+            Box(Modifier.offset(pos.x.dp, pos.y.dp).size(34.dp)
+                .semantics { contentDescription = "${labels[item.group]}, ${item.name}, ${item.metric}" }
+                .clickable { pick(item.key) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(27.dp).background(if (selected == item.key) color else Panel2, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    RadioGlyph(item.icon, if (selected == item.key) Bg else color, Modifier.size(18.dp))
+                }
+            }
+        }
+        if (direction != null) Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = direction.toFloat() },
+            contentAlignment = Alignment.TopCenter) {
+            Icon(Icons.Outlined.Navigation, "Map destination", Modifier.size(20.dp), tint = ThreatColor)
+        }
+    }
+}
+
+@Composable
+private fun trueHeading(vm: ScannerViewModel): Double? {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val point by vm.receiver.collectAsStateWithLifecycle()
+    val declination = remember(point) { point?.let {
+        GeomagneticField(it.latitude.toFloat(), it.longitude.toFloat(), 0f, System.currentTimeMillis()).declination
+    } }
+    var magnetic by remember { mutableStateOf<Double?>(null) }
+    DisposableEffect(context, view) {
+        val manager = context.getSystemService(SensorManager::class.java)
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val raw = FloatArray(9)
+        val matrix = FloatArray(9)
+        val angles = FloatArray(3)
+        val listener = object : SensorEventListener {
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+                if (accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM) magnetic = null
+            }
+            override fun onSensorChanged(event: SensorEvent) {
+                if (event.accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM ||
+                    (event.values.size >= 5 && event.values[4] > .52f)) { magnetic = null; return }
+                SensorManager.getRotationMatrixFromVector(raw, event.values)
+                val axes = when (view.display?.rotation) {
+                    DisplayRotation.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                    DisplayRotation.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                    DisplayRotation.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                }
+                SensorManager.remapCoordinateSystem(raw,axes.first,axes.second,matrix)
+                SensorManager.getOrientation(matrix,angles)
+                magnetic = Math.toDegrees(angles[0].toDouble()).takeIf { it.isFinite() && kotlin.math.abs(angles[1]) < 1.3f }
+            }
+        }
+        if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { manager?.unregisterListener(listener) }
+    }
+    return if (declination != null) magnetic?.plus(declination.toDouble()) else null
 }

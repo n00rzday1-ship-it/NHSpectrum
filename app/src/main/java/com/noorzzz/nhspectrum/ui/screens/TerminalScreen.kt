@@ -1,6 +1,9 @@
 package com.noorzzz.nhspectrum.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -22,6 +25,9 @@ import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
 fun TerminalScreen(viewModel: ScannerViewModel) {
+    val inventory by viewModel.usbInventory.collectAsStateWithLifecycle()
+    val waiting by viewModel.espConnecting.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshUsb() }
     val lines by viewModel.terminalLines.collectAsStateWithLifecycle()
     val connected by viewModel.espConnected.collectAsStateWithLifecycle()
     val ready by viewModel.espReady.collectAsStateWithLifecycle()
@@ -41,18 +47,32 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(lines, follow) { if (follow && lines.isNotEmpty()) scroll.scrollToItem(lines.lastIndex) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+    fun send() {
+        val cmd = input.trim()
+        if (cmd.isEmpty() || busy) return
+        if (cmd.equals("/firmware", true)) showManager = true else viewModel.sendCommand(cmd)
+        input = ""
+        follow = true
+    }
+
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 12.dp)) {
+        Text("HUNTWARE  /  ESP TELEMETRY", color = Accent, fontFamily = FontFamily.Monospace,
+            fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when {
                 busy -> "Installing · $progress%"
-                ready -> "Protocol v1"
+                ready -> profile?.chip ?: "Protocol v1"
                 connected -> "Awaiting firmware"
-                else -> "Connect via Hardware"
+                waiting -> "Waiting for permission"
+                else -> inventory.entries.singleOrNull { it.driver != null }?.let { "${it.driver} · chip unconfirmed" } ?: inventory.status
             }, color = if (ready) SuccessColor else TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            TextButton(enabled = !busy, onClick = {
+                if (connected || waiting) viewModel.disconnectEsp32() else viewModel.connectEsp32()
+            }) { Text(if (connected) "Disconnect" else if (waiting) "Cancel" else "Connect") }
             TextButton(onClick = { showManager = true }) { Text("Firmware") }
         }
         LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth()
-            .background(Panel, MaterialTheme.shapes.medium).padding(12.dp),
+            .background(androidx.compose.ui.graphics.Color(0xFF040A09), MaterialTheme.shapes.medium).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(lines) { line ->
                 val message = line.removePrefix("CMD|").removePrefix("SECTION|").replace("|", "  ·  ")
@@ -61,20 +81,22 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                         line.startsWith(">") || line.startsWith("SECTION|") -> Accent
                         line.contains("error",true) || line.contains("failed",true) -> ThreatColor
                         line.contains("SIMULATED") -> WarningColor
-                        else -> TextPrimary
+                        else -> androidx.compose.ui.graphics.Color(0xFFB0DACB)
                     })
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(follow, { follow = !follow }, { Text("Follow") })
-            listOf("/help", "status", "self-test", "clear").forEach { command ->
-                AssistChip({ viewModel.sendCommand(command) }, { Text(command) }, enabled = !busy)
+            listOf("/help", "/detect", "/wifi", "/ble", "/alerts", "status", "self-test", "clear").forEach { command ->
+                AssistChip({ follow = true; viewModel.sendCommand(command) }, { Text(command) }, enabled = !busy)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
             OutlinedTextField(input, { input = it.take(180) }, Modifier.weight(1f), enabled = !busy,
-                placeholder = { Text("Local command") }, singleLine = true)
-            TextButton(onClick = { viewModel.sendCommand(input); input = ""; follow = true },
+                placeholder = { Text("Type /help") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }))
+            TextButton(onClick = ::send,
                 enabled = input.isNotBlank() && !busy) { Text("Send") }
         }
     }
