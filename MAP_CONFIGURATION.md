@@ -1,17 +1,27 @@
 # Receiver map
 
-The map uses osmdroid 6.1.20 and OpenStreetMap raster tiles. The map view is created on demand. Leaving the tab while recording preserves the phone GPS subscription and prevents new tile downloads. Leaving the app stops recording. The satellite view reports receiver GNSS data. It does not provide satellite imagery.
+The map uses osmdroid 6.1.20 and OpenStreetMap raster tiles. The map view is created on demand. Recording or viewing Radar with a pin keeps GPS active in the foreground. The hidden map pauses online tile loading. Leaving the app stops recording. The satellite view reports receiver GNSS data. It does not provide satellite imagery.
 
 ## Position and route
 
 - Wait for a precise GPS fix no older than ten seconds and with reported accuracy of 25 metres or better. A stale fix loses its live marker. Accuracy is the device estimate.
 - Pan to pause camera following and use **Recenter** to restore it. The initial viewport is a regional overview until a fix is available.
-- The recorder rejects invalid coordinates, stationary wander and implausible jumps. It keeps up to 20,000 accepted fixes. The map shows the latest 5,000 route vertices and up to 80 recent count markers.
+- The recorder rejects invalid coordinates, stationary wander and implausible jumps. It keeps up to 20,000 accepted fixes. The map renders up to 5,000 recent route vertices and up to 80 recent count markers.
 - A count marker represents a receiver sample. Its size follows the total recent readings. A missing marker can mean there was no fresh sample. The counts cannot establish a transmitter's location, presence throughout the interval or exact device density.
-- **Export** writes GeoJSON after recording stops. A lone fix exports as a Point. A route needs at least two vertices. The saved route includes sensitive coordinates.
+- **GeoJSON** writes geographic features after recording stops. A lone fix exports as a Point. A route needs at least two vertices. The saved route includes sensitive coordinates.
+
+## Destination and survey
+
+Long-press an open area of the map to set a temporary pin. **Unpin** removes it. The red dashed line connects a fresh phone fix to the pin. The solid red line follows recorded fixes. The guide gives straight-line distance and bearing. It has no information about roads, barriers or safe travel. On Radar, hold the phone flat. The arrow uses the phone’s rotation vector with magnetic declination correction. Poor sensor accuracy, a stale GPS fix or arrival within the reported GPS uncertainty hides the arrow. The pin stays out of exports.
+
+Use **Start scan** to include aggregate measurements. **Start wardriving** begins a session. After stopping, **JSON** exports the `nhspectrum.receiver.v2` format. The top level includes total distance in metres and a `fixes` array. Each fix includes latitude and longitude in degrees, estimated accuracy in metres and its Unix time in milliseconds. Speed and speed uncertainty are in metres per second when available.
+
+The `signals` object contains recent Wi-Fi, BLE and cell counts and available peak dBm values. Remote ID hints are a subset of BLE, so adding the hints to the total would double-count them. A null sample means the phone had no fresh readings within five seconds. A zero count can also reflect a disabled source. JSON and GeoJSON include the phone’s precise location. Neither export stores network names or individual radio addresses.
+
+Route vertices are appended between periodic redraws. The recorder saves checkpoints asynchronously and queues a final save on stop. An abrupt process exit can lose recent points. At the 20,000-fix limit, the oldest vertices roll off while the distance total covers the full recording.
 
 ## Map access
 
-The tile cache lives in app-private storage. **More → Settings → Use cached map tiles only** disables network loading. A first visit offline can show an empty map. There is no bulk download or imagery layer. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
+The tile cache lives in app-private storage. **Settings → Use cached map tiles only** disables network loading. A first visit offline can show an empty map. There is no bulk download or imagery layer. See the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/).
 
 Independent comparison with surveyed reference points, imagery alignment and sustained GPS tests on physical receivers remain open. Consult the [release checks](docs/FIELD_REVIEW.md).
