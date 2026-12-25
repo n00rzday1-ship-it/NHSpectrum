@@ -9,7 +9,6 @@
     <string name="start_scan">Démarrer</string>
     <string name="pause_scan">Pause</string>
     <string name="scan_sources">Sources de mesure</string>
-    <string name="sources_note">Modifier la source ou la fréquence suspend le scan. Quitter arrête le scan et le trajet.</string>
     <string name="cellular">Mobile · accès au téléphone</string>
     <string name="saver">Économie · Wi-Fi et modem toutes les 60 s</string>
     <string name="display_group">Carte et écran</string>
@@ -59,4 +58,12 @@
 Les identifiants sans fil et les historiques de localisation peuvent constituer des données personnelles sensibles. Stockez et partagez les exports avec prudence.
 
 La détection est réalisée au mieux : les autorisations Android, le matériel, le micrologiciel, les conditions RF et les restrictions du fabricant influent sur les observations possibles. L’absence de champs ne prouve pas l’absence d’un appareil ou d’un signal. Les estimations GPS et de puissance du signal ne sont pas garanties exactes.</string>
+    <string name="allow_scan">Autoriser</string>
+    <string name="resume_scan">Reprendre</string>
+    <string name="auto_scan">Analyser quand l’application est ouverte</string>
+    <string name="show_intro">Animation de démarrage</string>
+    <string name="current_location">Position actuelle</string>
+    <string name="paired_audio">Bip pour l’accessoire BLE appairé sélectionné</string>
+    <string name="sources_note">L’analyse reprend à votre retour sauf si vous la suspendez. Quitter l’application arrête le suivi du trajet.</string>
+    <string name="wifi_spectrum">Spectre Wi-Fi</string>
 </resources>

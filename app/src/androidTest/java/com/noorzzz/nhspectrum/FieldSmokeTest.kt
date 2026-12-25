@@ -18,9 +18,9 @@ class FieldSmokeTest {
 
     private fun overview() {
         ui.waitUntil(timeoutMillis = 15000) {
-            ui.onAllNodesWithText("Start scan").fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodesWithText("Allow access").fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNodeWithText("Start scan").assertIsDisplayed()
+        ui.onNodeWithText("Allow access").assertIsDisplayed()
         ui.onNodeWithText("RADAR PAUSED").assertExists()
     }
 
@@ -32,7 +32,7 @@ class FieldSmokeTest {
     @Test fun coldLaunchNavigationAndRecreation() {
         overview()
         tab("SCAN")
-        ui.onNodeWithText("Channels").performScrollTo().performClick()
+        ui.onNodeWithText("Wi-Fi spectrum").performScrollTo().performClick()
         ui.onNodeWithText("Channel history").assertExists()
         ui.onNodeWithText("Export all bands · CSV").assertIsNotEnabled()
         tab("HARDWARE")
@@ -54,12 +54,32 @@ class FieldSmokeTest {
         overview()
     }
 
+    @Test fun radarSpectrumAndBluetoothDiagnostics() {
+        overview()
+        ui.onNodeWithText("Start scan").assertDoesNotExist()
+        ui.onNodeWithText("Wi-Fi spectrum").performScrollTo().performClick()
+        ui.onNodeWithText("Channel history").assertExists()
+        ui.onNodeWithText("Bluetooth").performScrollTo().performClick()
+        ui.onNodeWithText("Paired on this phone").assertExists()
+        ui.onNodeWithText("Find accessories").assertHasClickAction()
+        ui.onNodeWithText("Remote ID").performScrollTo().performClick()
+        ui.onNodeWithText("Remote ID · BLE").assertExists()
+        ui.onNodeWithText("No compatible Remote ID frames received").assertExists()
+        tab("SETTINGS")
+        ui.onNodeWithText("Launch animation").performScrollTo().assertIsOn()
+        ui.onNodeWithText("Beep for a selected paired BLE accessory").performScrollTo().assertIsOff()
+        ui.onNodeWithText("Scan while the app is open").performScrollTo().performClick().assertIsOff()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Scan while the app is open").performScrollTo().assertIsOff().performClick().assertIsOn()
+    }
+
     @Test fun offlineMapWithNoLocationDoesNotRecord() {
         overview()
         tab("SETTINGS")
         ui.onNodeWithText("Use cached map tiles only").performScrollTo().performClick().assertIsOn()
         tab("MAP")
         ui.onNodeWithText("Allow location").assertExists()
+        ui.onNodeWithContentDescription("Current location").assertIsDisplayed().assertHasClickAction()
         ui.onNodeWithText("Start wardriving").assertIsNotEnabled()
         ui.onNodeWithText("JSON").assertIsNotEnabled()
         ui.onNodeWithText("GeoJSON").assertIsNotEnabled()

@@ -9,7 +9,6 @@
     <string name="start_scan">Start</string>
     <string name="pause_scan">Pause</string>
     <string name="scan_sources">Scanquellen</string>
-    <string name="sources_note">Änderungen pausieren den Scan. Beim Verlassen der App enden Scan und Aufzeichnung.</string>
     <string name="cellular">Mobilfunk · Telefonzugriff</string>
     <string name="saver">Sparmodus · WLAN und Modem alle 60 s</string>
     <string name="display_group">Karte und Anzeige</string>
@@ -59,4 +58,12 @@
 Drahtlose Kennungen und Standortverläufe können sensible personenbezogene Daten sein. Speichere und teile Exporte sorgfältig.
 
 Die Erkennung erfolgt nach bestem Bemühen: Android-Berechtigungen, Hardware, Firmware, RF-Bedingungen und Herstellerbeschränkungen beeinflussen die Beobachtbarkeit. Fehlende Felder beweisen nicht, dass ein Gerät oder Signal nicht vorhanden ist. GPS- und Signalstärkeschätzungen sind nicht garantiert exakt.</string>
+    <string name="allow_scan">Zugriff erlauben</string>
+    <string name="resume_scan">Fortsetzen</string>
+    <string name="auto_scan">Bei geöffneter App scannen</string>
+    <string name="show_intro">Startanimation</string>
+    <string name="current_location">Aktueller Standort</string>
+    <string name="paired_audio">Signalton für ausgewähltes gekoppeltes BLE-Gerät</string>
+    <string name="sources_note">Der Scan läuft bei Rückkehr weiter, außer nach einer Pause. Beim Verlassen endet die Routenaufzeichnung.</string>
+    <string name="wifi_spectrum">WLAN-Spektrum</string>
 </resources>

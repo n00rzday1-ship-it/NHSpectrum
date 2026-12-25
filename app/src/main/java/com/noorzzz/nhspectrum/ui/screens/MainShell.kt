@@ -34,6 +34,7 @@ import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
 fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
+    var openSpectrum by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -43,23 +44,28 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
 
     val session by vm.wardriveState.collectAsStateWithLifecycle()
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vm.startScanning()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vm.resumeScanning()
     }
-    fun start() {
-        val needs = buildList {
-            if (config.wifi || config.cellular || (config.bluetooth && Build.VERSION.SDK_INT < 31)) {
-                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            }
-            if (config.cellular) add(Manifest.permission.READ_PHONE_STATE)
-            if (config.bluetooth && Build.VERSION.SDK_INT >= 31) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
+    val needs = buildList {
+        if (config.wifi || config.cellular || config.bluetooth) {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
-        if (needs.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
+        if (config.cellular) add(Manifest.permission.READ_PHONE_STATE)
+        if (config.bluetooth && Build.VERSION.SDK_INT >= 31) {
+            add(Manifest.permission.BLUETOOTH_SCAN)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+    val missingGrant = needs.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    fun start() {
+        if (missingGrant)
             permissionRequest.launch(needs.toTypedArray())
-        else vm.startScanning()
+        else vm.resumeScanning()
+    }
+    // Returning to the foreground never opens a permission dialog or restarts a route.
+    LaunchedEffect(phase, config) {
+        if (phase == Lifecycle.State.RESUMED) vm.startScanning()
     }
     LaunchedEffect(usbEvent) {
         if (usbEvent > 0) { vm.refreshUsb(); page = 5; consumeUsb() }
@@ -83,13 +89,15 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                 MapScreen(vm, visible = page == 2, startScan = ::start)
             }
             when (page) {
-                0 -> if (active) RadarScreen(vm, ::start)
+                0 -> if (active) RadarScreen(vm, ::start) { openSpectrum = true; page = 1 }
                 1 -> Column {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.scan_sources), color = TextDim, modifier = Modifier.weight(1f))
                         ScanButton(vm, ::start)
                     }
-                    ScannerScreen(vm)
+                    val running by vm.running.collectAsStateWithLifecycle()
+                    if (running && missingGrant) TextButton(onClick = ::start) { Text(stringResource(R.string.allow_scan)) }
+                    ScannerScreen(vm, openSpectrum)
                 }
                 3 -> if (active) SatsScreen()
                 4 -> OpsScreen(vm, openGuide = { page = 7 }, openConsole = { page = 5 })
@@ -113,7 +121,7 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                     val selected = page == i || (page == 7 && i == 4)
                     val tint = if (selected) Accent else TextDim
                     val label = stringResource(names[i])
-                    Column(Modifier.width(unit).selectable(selected, role = Role.Tab, onClick = { page = i })
+                    Column(Modifier.width(unit).selectable(selected, role = Role.Tab, onClick = { openSpectrum = false; page = i })
                         .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(40.dp, 30.dp).background(
                             if (selected) Accent.copy(alpha = .13f) else Panel, MaterialTheme.shapes.large),
@@ -134,8 +142,10 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
 internal fun ScanButton(vm: ScannerViewModel, start: () -> Unit) {
     val running by vm.running.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     if (running) OutlinedButton(onClick = vm::stopScanning) { Text(stringResource(R.string.pause_scan)) }
     else Button(onClick = start, enabled = config.wifi || config.bluetooth || config.cellular) {
-        Text(stringResource(R.string.start_scan))
+        Text(stringResource(if (granted && !config.autoScan) R.string.resume_scan else R.string.allow_scan))
     }
 }

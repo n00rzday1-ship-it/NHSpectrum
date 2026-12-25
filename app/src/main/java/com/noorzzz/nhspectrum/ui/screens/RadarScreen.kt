@@ -131,7 +131,7 @@ private fun ScanSnapshot.readings() = buildList {
 }
 
 @Composable
-fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
+fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
@@ -142,6 +142,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
     val guide by vm.guidance.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableIntStateOf(-1) }
     var picked by remember { mutableStateOf<String?>(null) }
+    var showDetails by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     val all = remember(snapshot) { snapshot.readings() }
     val filtered = remember(all,filter) { all.filter { filter == -1 || it.group == filter } }
@@ -156,7 +157,13 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
         val current = page.coerceAtMost(pages - 1)
         val slots = layout[current]
         val shown = slots.map { filtered[it.index] }
-        val selected = shown.find { it.key == picked }
+        val selected = filtered.find { it.key == picked }
+        LaunchedEffect(selected?.key) {
+            if (selected == null) {
+                picked = null
+                showDetails = false
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,17 +207,26 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
                 LaunchedEffect(config.quietDisplay) {
                     while (true) { now = System.currentTimeMillis(); delay(if (config.quietDisplay) 5000L else 1000L) }
                 }
-                Surface(color = Panel, shape = MaterialTheme.shapes.medium) {
+                Surface(onClick = { showDetails = true }, color = Panel, shape = MaterialTheme.shapes.medium) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioGlyph(selected.icon, colors[selected.group])
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text(selected.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextPrimary)
                             Text(selected.detail, color = TextDim, fontSize = 12.sp)
+                            Text("View details  ›", color = Accent, fontSize = 12.sp)
                         }
                         Column {
                             Text(selected.metric, color = colors[selected.group])
                             Text("${(now-selected.seen).coerceAtLeast(0)/1000}s ago", color = TextDim, fontSize = 12.sp)
                         }
+                    }
+                }
+                if (showDetails) RadioDetails(snapshot, selected.key) { showDetails = false }
+                val accessory = snapshot.ble.find { it.paired && "b" + it.id == selected.key }
+                if (accessory != null) {
+                    if (config.pairedAudio) AccessoryCue(accessory)
+                    TextButton(onClick = { vm.configure(config.copy(pairedAudio = !config.pairedAudio)) }) {
+                        Text(if (config.pairedAudio) "Mute beeps" else "Enable paired accessory beeps")
                     }
                 }
             }
@@ -221,9 +237,28 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
             }
             Text("Stronger signals sit closer to center. Angles separate icons and do not indicate direction.",
                 fontSize = 12.sp, lineHeight = 16.sp, color = TextDim, modifier = Modifier.padding(vertical = 8.dp))
+            if (config.wifi) {
+                val band = remember(snapshot.wifi) {
+                    SpectrumBand.values().maxBy { b -> snapshot.wifi.count { it.frequency in b.frequencies } }
+                }
+                val peaks = remember(snapshot.wifi) { spectrumPeaks(snapshot.wifi, band) }
+                Surface(onClick = spectrum, shape = MaterialTheme.shapes.large, color = Panel,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.wifi_spectrum), color = WifiColor, fontWeight = FontWeight.Bold)
+                            Text(if (peaks.isEmpty()) "›" else "${band.title}   ›", color = TextDim)
+                        }
+                        if (peaks.isNotEmpty()) SpectrumGraph(peaks, band, WifiColor, null, true)
+                        Text(if (peaks.isEmpty()) wifi else "${peaks.sumOf { it.count }} readings · peak ${peaks.maxOf { it.dbm }} dBm",
+                            color = TextDim, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             FieldPanel(stringResource(R.string.scan_sources)) {
                 listOf(if (config.wifi) wifi else "Off", if (config.bluetooth) ble else "Off",
-                    if (config.cellular) cell else "Off", "Remote ID hints · included in BLE").forEachIndexed { i, status ->
+                    if (config.cellular) cell else "Off", if (config.bluetooth) "Remote ID hints · included in BLE" else "Requires Bluetooth").forEachIndexed { i, status ->
                     Text("${labels[i]}  ·  $status", color = colors[i], fontSize = 12.sp)
                 }
             }
@@ -244,12 +279,6 @@ private fun RadarPlot(diameter: androidx.compose.ui.unit.Dp, shown: List<Reading
             val area = Size(2*r, 2*r)
             drawCircle(Brush.radialGradient(listOf(Accent.copy(alpha = .08f), Panel.copy(alpha = .3f)), radius = r), r)
             for (i in 1..4) drawCircle(Accent.copy(alpha = if (i == 4) .46f else .16f), i*r/4, style = Stroke(1.dp.toPx()))
-            repeat(60) { i ->
-                rotate(i * 6f) {
-                    drawLine(if (i % 5 == 0) Accent.copy(alpha = .7f) else Border,
-                        Offset(center.x,center.y-r),Offset(center.x,center.y-r + (if (i % 5 == 0) 6.dp else 3.dp).toPx()), 1.dp.toPx())
-                }
-            }
             drawLine(Border,Offset(center.x-r,center.y), Offset(center.x+r, center.y))
             drawLine(Border,Offset(center.x,center.y-r), Offset(center.x,center.y+r))
             sweep?.let { angle ->

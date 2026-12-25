@@ -1,6 +1,9 @@
 package com.noorzzz.nhspectrum.ui.screens
 
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import com.noorzzz.nhspectrum.R
+import com.noorzzz.nhspectrum.data.ble.ManufacturerIdRegistry
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,92 +32,143 @@ import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 private data class Detail(val title: String, val category: String, val fields: List<Pair<String, String>>)
 
 @Composable
-fun ScannerScreen(viewModel: ScannerViewModel) {
+fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val bleStatus by viewModel.bleStatus.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (openSpectrum) 4 else 0) }
     val running by viewModel.running.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<Detail?>(null) }
+    val config by viewModel.settings.collectAsStateWithLifecycle()
+    val cellStatus by viewModel.cellStatus.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(Modifier.padding(horizontal = 12.dp)) {
-            Choices(listOf("Wi-Fi","BLE","Cell","Remote ID","Channels","Security"), tab) { tab = it }
+            val order = listOf(0, 4, 1, 2, 3, 5)
+            Choices(listOf("Wi-Fi", stringResource(R.string.wifi_spectrum), "Bluetooth", "Cell", "Remote ID", "Security"),
+                order.indexOf(tab)) { tab = order[it] }
         }
         when (tab) {
             4 -> ChannelScreen(viewModel)
             5 -> WifiSecuritySummary(snapshot.wifi)
             0 -> WifiChannelsSummary(snapshot.wifi) { s ->
-                    selected = Detail(s.ssid.ifBlank { "Hidden Wi-Fi network" }, "WI-FI ACCESS POINT", listOf(
-                        "SSID" to s.ssid.ifBlank { "Hidden" }, "BSSID" to s.bssid, "Advertised ciphers" to s.ciphers,
-                        "Frequency" to "${s.frequency} MHz", "Channel" to (s.channel.takeIf { it > 0 }?.toString() ?: "Unavailable"),
-                        "Band" to s.band, "Channel width" to (s.channelWidthMhz?.let { "${it} MHz" } ?: "Not reported"),
-                        "Security" to s.security, "RSSI" to "${s.rssi} dBm", "Last seen" to formatTimestamp(s.lastSeen)
-                    ))
+                selected = "w" + s.id
             }
             else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (tab) {
                     1 -> {
-                        item { Text(bleStatus, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) }
+                        item { BluetoothPanel(config.bluetooth) }
+                        item { Text("BLE advertisements", color = BleColor, fontWeight = FontWeight.Bold) }
+                        item { Text(if (config.bluetooth) bleStatus else "Off", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) }
                         items(snapshot.ble, key = { it.id }) { s ->
-                        SignalCard(s.name.ifBlank { "Unnamed BLE device" }, s.address, "${s.rssi} dBm", BleColor, bleIcon(s.serviceUuids)) {
-                            selected = Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLUETOOTH LE", listOf(
-                                "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
-                                "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
-                                "Advertised services" to s.serviceUuids.joinToString(", ").ifBlank { "None in advertisement" },
-                                "Advertised company IDs" to s.companyIds.joinToString(" · ") { "0x%04X".format(it) }.ifBlank { "None in advertisement" },
-                                "Connectable" to (s.connectable?.toString() ?: "Not exposed"),
-                                "Last seen" to formatTimestamp(s.lastSeen)
-                            ))
+                            SignalCard(s.name.ifBlank { "Unnamed BLE device" }, (if (s.paired) "Paired · " else "") + (if (s.extended) "Extended" else "Legacy") + " · ${s.serviceUuids.size} services", "${s.rssi} dBm", BleColor, bleIcon(s.serviceUuids)) {
+                                selected = "b" + s.id
+                            }
                         }
                     }
-                    }
-                    2 -> items(snapshot.cell.sortedWith(compareByDescending<CellSignal> { it.registered }.thenByDescending { if (it.rsrp == Int.MIN_VALUE) -200 else it.rsrp })) { s ->
-                        SignalCard("${if (s.registered) "SERVING · " else ""}${s.type} · ${s.operator.ifBlank { "Operator unavailable" }}", "CID ${displayCell(s.cid)} · TAC ${displayCell(s.tac.toLong())} · PCI ${displayCell(s.pci.toLong())}", if (s.rsrp == Int.MIN_VALUE) "N/A" else "${s.rsrp} dBm", CellColor) {
-                            selected = Detail("${s.type} cell", "CELLULAR", listOf(
-                                "Technology" to s.type, "Operator" to s.operator.ifBlank { "Unavailable" },
-                                "Cell ID" to displayCell(s.cid), "TAC" to displayCell(s.tac.toLong()),
-                                "PCI" to displayCell(s.pci.toLong()), "Registered / serving" to if (s.registered) "Yes" else "No",
-                                "Band" to s.band.ifBlank { "Not exposed by Android" },
-                                "EARFCN / NR-ARFCN" to displayCell(s.channelNumber.toLong()),
-                                "RSRP" to displaySignal(s.rsrp).let { if (it == "Unavailable") it else "${it} dBm" },
-                                "RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "${it} dB" },
-                                "Last seen" to formatTimestamp(s.lastSeen)
-                            ))
+                    2 -> {
+                        item { Text(if (config.cellular) cellStatus else "Enable Cellular in Settings", color = TextDim) }
+                        items(snapshot.cell.sortedWith(compareByDescending<CellSignal> { it.registered }.thenByDescending { if (it.rsrp == Int.MIN_VALUE) -200 else it.rsrp })) { s ->
+                            SignalCard("${if (s.registered) "SERVING · " else ""}${s.type} · ${s.operator.ifBlank { "Operator unavailable" }}", "CID ${displayCell(s.cid)} · TAC ${displayCell(s.tac.toLong())} · PCI ${displayCell(s.pci.toLong())}", if (s.rsrp == Int.MIN_VALUE) "N/A" else "${s.rsrp} dBm", CellColor) {
+                                selected = "c" + s.id
+                            }
                         }
                     }
-                    3 -> items(snapshot.drones, key = { it.id }) { s ->
-                        SignalCard(s.model, "Unverified BLE frame category", "${s.rssi} dBm", DroneColor) {
-                            selected = Detail("Remote ID hint", "BLUETOOTH LE", listOf(
-                                "Frame" to s.model, "RSSI" to "${s.rssi} dBm",
-                                "Last seen" to formatTimestamp(s.lastSeen),
-                                "Identity" to "Unverified · no position or serial retained"
-                            ))
+                    3 -> {
+                        item {
+                            FieldPanel("Remote ID · BLE") {
+                                Text(if (config.bluetooth) bleStatus else "Enable Bluetooth in Settings", color = BleColor)
+                                Text("${snapshot.ble.size} BLE readings · ${snapshot.drones.size} Remote ID hints", color = TextPrimary)
+                                Text("Looks for compatible Bluetooth frames. Wi-Fi broadcasts are unsupported. A frame category cannot verify a drone or its position.",
+                                    color = TextDim, fontSize = 12.sp)
+                            }
+                        }
+                        items(snapshot.drones, key = { it.id }) { s ->
+                            SignalCard(s.model, "Unverified BLE frame category", "${s.rssi} dBm", DroneColor) {
+                                selected = "d" + s.id
+                            }
                         }
                     }
                 }
                 val empty = when (tab) { 1 -> snapshot.ble.isEmpty(); 2 -> snapshot.cell.isEmpty(); 3 -> snapshot.drones.isEmpty(); else -> false }
-                if (empty) item { Text("No observations yet. Check scan status and Android permissions.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(20.dp)) }
+                if (empty) item { Text(when (tab) {
+                    1 -> "No recent BLE advertisements"
+                    3 -> "No compatible Remote ID frames received"
+                    else -> "No recent cell readings"
+                }, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(20.dp)) }
             }
         }
     }
 
     LaunchedEffect(running) { if (!running) selected = null }
-    selected?.let { detail ->
-        AlertDialog(onDismissRequest = { selected = null }, containerColor = Panel,
+    selected?.let { key -> RadioDetails(snapshot, key) { selected = null } }
+}
+
+private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.firstOrNull()) {
+    'w' -> snapshot.wifi.find { it.id == key.drop(1) }?.let { s ->
+        Detail(s.ssid.ifBlank { "Hidden Wi-Fi network" }, "WI-FI ACCESS POINT", listOf(
+            "SSID" to s.ssid.ifBlank { "Hidden" }, "BSSID" to s.bssid, "Advertised ciphers" to s.ciphers,
+            "Frequency" to "${s.frequency} MHz", "Channel" to (s.channel.takeIf { it > 0 }?.toString() ?: "Unavailable"),
+            "Band" to s.band, "Standard" to (s.standard ?: "Not reported"),
+            "Channel width" to (if (s.secondCenterMhz != null) "80 + 80 MHz" else s.channelWidthMhz?.let { "$it MHz" } ?: "Not reported"),
+            "Center frequency" to spectrumSegments(s).joinToString(" + ") { "${it.center} MHz" }.ifEmpty { "Not reported" },
+            "Security" to s.security, "RSSI" to "${s.rssi} dBm", "Last seen" to formatTimestamp(s.lastSeen)
+        ))
+    }
+    'b' -> snapshot.ble.find { it.id == key.drop(1) }?.let { s ->
+        Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLUETOOTH LE", listOf(
+            "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
+            "Paired here" to if (s.paired) "Yes" else "No bond reported",
+            "Format" to if (s.extended) "Extended" else "Legacy",
+            "Service hint" to bleIcon(s.serviceUuids).name.lowercase().replaceFirstChar { it.uppercase() },
+            "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
+            "Advertised services" to s.serviceUuids.joinToString(", ").ifBlank { "None in advertisement" },
+            "Advertised company IDs" to s.companyIds.joinToString(" · ") { "0x%04X".format(it) + " · " + ManufacturerIdRegistry.resolve(it).substringBefore(" (") }.ifBlank { "None in advertisement" },
+            "Connectable" to (s.connectable?.toString() ?: "Not exposed"),
+            "Last seen" to formatTimestamp(s.lastSeen)
+        ))
+    }
+    'c' -> snapshot.cell.find { it.id == key.drop(1) }?.let { s ->
+        Detail("${s.type} cell", "CELLULAR", listOf(
+            "Technology" to s.type, "Operator" to s.operator.ifBlank { "Unavailable" },
+            "Cell ID" to displayCell(s.cid), "TAC" to displayCell(s.tac.toLong()),
+            "PCI" to displayCell(s.pci.toLong()), "Registered / serving" to if (s.registered) "Yes" else "No",
+            "Band" to s.band.ifBlank { "Not exposed by Android" },
+            (if (s.type.startsWith("NR")) "NR-ARFCN" else "EARFCN") to displayCell(s.channelNumber.toLong()),
+            "RSRP" to displaySignal(s.rsrp).let { if (it == "Unavailable") it else "${it} dBm" },
+            "RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "${it} dB" },
+            "Last seen" to formatTimestamp(s.lastSeen)
+        ))
+    }
+    'd' -> snapshot.drones.find { it.id == key.drop(1) }?.let { s ->
+        Detail("Remote ID hint", "BLUETOOTH LE", listOf(
+            "Frame" to s.model, "RSSI" to "${s.rssi} dBm",
+            "Last seen" to formatTimestamp(s.lastSeen),
+            "Identity" to "Unverified · no position or serial retained"
+        ))
+    }
+    else -> null
+}
+
+@Composable
+internal fun RadioDetails(snapshot: ScanSnapshot, key: String, close: () -> Unit) {
+    val detail = remember(snapshot, key) { details(snapshot, key) }
+    LaunchedEffect(detail == null) { if (detail == null) close() }
+    if (detail != null) {
+        AlertDialog(onDismissRequest = close, containerColor = Panel,
             title = { Column {
-                Text(detail.title, color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(detail.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = TextPrimary, fontWeight = FontWeight.Bold)
                 Text(detail.category, color = Accent, fontSize = 12.sp)
             } },
             text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
                 items(detail.fields) { (label, value) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(label, color = TextMuted, fontSize = 11.sp)
+                        Text(label, color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(.8f))
                         Spacer(Modifier.width(10.dp))
                         Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     }
                 }
             } },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("CLOSE", color = Accent) } })
+            confirmButton = { TextButton(onClick = close) { Text("CLOSE", color = Accent) } })
     }
 }
 

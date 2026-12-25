@@ -9,7 +9,6 @@
     <string name="start_scan">സ്കാൻ തുടങ്ങുക</string>
     <string name="pause_scan">നിർത്തുക</string>
     <string name="scan_sources">സ്കാൻ ഉറവിടങ്ങൾ</string>
-    <string name="sources_note">ഉറവിടമോ ഇടവേളയോ മാറ്റിയാൽ സ്കാൻ നിൽക്കും. ആപ്പ് വിട്ടാൽ സ്കാനും യാത്രാ രേഖപ്പെടുത്തലും നിൽക്കും.</string>
     <string name="cellular">സെല്ലുലാർ · ഫോൺ അനുമതി</string>
     <string name="saver">ബാറ്ററി ലാഭം · വൈഫൈയും മോഡവും 60 സെക്കൻഡിൽ</string>
     <string name="display_group">മാപ്പും സ്ക്രീനും</string>
@@ -59,4 +58,12 @@
 വയർലെസ് തിരിച്ചറിയൽ വിവരങ്ങളും location history-യും സ്വകാര്യ വിവരങ്ങളാകാം. Export ശ്രദ്ധയോടെ സൂക്ഷിക്കുകയും പങ്കിടുകയും ചെയ്യുക.
 
 Detection ലഭ്യമായ വിവരങ്ങളെ ആശ്രയിച്ചിരിക്കുന്നു: Android permissions, hardware, firmware, RF സാഹചര്യം, നിർമ്മാതാവിന്റെ നിയന്ത്രണങ്ങൾ എന്നിവ ഇതിനെ ബാധിക്കുന്നു. ഒരു field കാണാത്തത് ഉപകരണമോ signal-ഓ ഇല്ലെന്നതിന് തെളിവല്ല. GPS, signal strength കണക്കുകൾ കൃത്യമാകുമെന്ന് ഉറപ്പില്ല.</string>
+    <string name="allow_scan">അനുമതി നൽകുക</string>
+    <string name="resume_scan">തുടരുക</string>
+    <string name="auto_scan">ആപ്പ് തുറന്നിരിക്കുമ്പോൾ സ്കാൻ ചെയ്യുക</string>
+    <string name="show_intro">ആരംഭത്തിലെ ആനിമേഷൻ</string>
+    <string name="current_location">ഇപ്പോഴത്തെ സ്ഥാനം</string>
+    <string name="paired_audio">തിരഞ്ഞെടുത്ത പെയർ ചെയ്ത BLE ഉപകരണത്തിന് ബീപ്പ്</string>
+    <string name="sources_note">മടങ്ങിവരുമ്പോൾ സ്കാൻ തുടരും. നിർത്തിയാൽ സ്വയം തുടങ്ങില്ല. ആപ്പ് വിട്ടാൽ യാത്രയുടെ റെക്കോർഡിങ് നിൽക്കും.</string>
+    <string name="wifi_spectrum">വൈഫൈ സ്പെക്ട്രം</string>
 </resources>

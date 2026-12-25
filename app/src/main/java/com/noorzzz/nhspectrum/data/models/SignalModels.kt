@@ -11,7 +11,10 @@ data class WifiSignal(
     val security: String,
     val ciphers: String = "Not reported",
     val lastSeen: Long = System.currentTimeMillis(),
-    val channelWidthMhz: Int? = null
+    val channelWidthMhz: Int? = null,
+    val centerMhz: Int? = null,
+    val secondCenterMhz: Int? = null,
+    val standard: String? = null
 )
 
 data class BleSignal(
@@ -23,7 +26,9 @@ data class BleSignal(
     val lastSeen: Long = System.currentTimeMillis(),
     val companyIds: List<Int> = emptyList(),
     val serviceUuids: List<String> = emptyList(),
-    val connectable: Boolean? = null
+    val connectable: Boolean? = null,
+    val paired: Boolean = false,
+    val extended: Boolean = false
 )
 
 data class CellSignal(

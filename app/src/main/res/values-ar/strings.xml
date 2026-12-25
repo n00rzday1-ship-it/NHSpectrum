@@ -9,7 +9,6 @@
     <string name="start_scan">بدء المسح</string>
     <string name="pause_scan">إيقاف</string>
     <string name="scan_sources">مصادر المسح</string>
-    <string name="sources_note">يؤدي تغيير المصدر أو الفاصل إلى إيقاف المسح مؤقتًا. عند مغادرة التطبيق يتوقف المسح والتسجيل.</string>
     <string name="cellular">الشبكة الخلوية · إذن الهاتف</string>
     <string name="saver">توفير البطارية · كل 60 ثانية للواي فاي والمودم</string>
     <string name="display_group">الخريطة والعرض</string>
@@ -59,4 +58,12 @@
 قد تكون معرفات الشبكات اللاسلكية ومسارات الموقع بيانات شخصية حساسة. خزّن الملفات المصدرة وشاركها بحذر.
 
 الكشف يعتمد على أفضل جهد: تؤثر أذونات Android والأجهزة والبرامج الثابتة وظروف RF وقيود الشركات المصنعة فيما يمكن رصده. غياب الحقول لا يثبت غياب الجهاز أو الإشارة. لا يُضمن أن تكون تقديرات GPS وقوة الإشارة دقيقة تماماً.</string>
+    <string name="allow_scan">السماح بالوصول</string>
+    <string name="resume_scan">متابعة</string>
+    <string name="auto_scan">المسح عند فتح التطبيق</string>
+    <string name="show_intro">حركة بدء التشغيل</string>
+    <string name="current_location">الموقع الحالي</string>
+    <string name="paired_audio">صفير عند اختيار جهاز BLE مقترن</string>
+    <string name="sources_note">يستأنف المسح عند العودة ما لم توقفه مؤقتًا. يتوقف تسجيل المسار عند مغادرة التطبيق.</string>
+    <string name="wifi_spectrum">طيف واي فاي</string>
 </resources>

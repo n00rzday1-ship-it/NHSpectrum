@@ -9,7 +9,6 @@
     <string name="start_scan">Iniciar</string>
     <string name="pause_scan">Pausar</string>
     <string name="scan_sources">Fontes de leitura</string>
-    <string name="sources_note">Mudar fontes ou intervalos pausa a leitura. Sair do app para a leitura e a gravação.</string>
     <string name="cellular">Rede móvel · permissão de telefone</string>
     <string name="saver">Economia · Wi-Fi e modem a cada 60 s</string>
     <string name="display_group">Mapa e tela</string>
@@ -59,4 +58,12 @@
 Identificadores sem fios e históricos de localização podem ser dados pessoais sensíveis. Armazene e partilhe exportações com cuidado.
 
 A deteção é feita com o melhor esforço: permissões Android, hardware, firmware, condições RF e restrições do fabricante afetam o que pode ser observado. Campos em falta não provam que um dispositivo ou sinal esteja ausente. As estimativas GPS e de intensidade de sinal não são garantidamente exatas.</string>
+    <string name="allow_scan">Permitir acesso</string>
+    <string name="resume_scan">Retomar</string>
+    <string name="auto_scan">Pesquisar com o app aberto</string>
+    <string name="show_intro">Animação inicial</string>
+    <string name="current_location">Localização atual</string>
+    <string name="paired_audio">Bipe para o acessório BLE pareado selecionado</string>
+    <string name="sources_note">Ao voltar, a pesquisa continua se você não a pausou. Sair do app encerra a gravação da rota.</string>
+    <string name="wifi_spectrum">Espectro Wi-Fi</string>
 </resources>

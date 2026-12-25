@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     composable("boot") {
                         val settings by viewModel.settings.collectAsStateWithLifecycle()
-                        BootScreen(settings.quietDisplay) {
+                        BootScreen(!settings.showIntro) {
                             navController.navigate("main") {
                                 popUpTo("boot") { inclusive = true }
                             }

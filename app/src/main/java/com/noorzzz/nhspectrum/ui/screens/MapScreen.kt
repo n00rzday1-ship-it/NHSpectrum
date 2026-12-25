@@ -29,6 +29,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.ui.res.stringResource
+import com.noorzzz.nhspectrum.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -547,7 +551,33 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 }
                 MapHud(if (config.offlineMap) "Offline · cached tiles only" else mapError ?: mapStatus)
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                FloatingActionButton(
+                    modifier = Modifier.align(Alignment.End).padding(end = 14.dp, bottom = 12.dp),
+                    containerColor = Panel,
+                    contentColor = if (hasFix && followLocation) Accent else TextPrimary,
+                    shape = RoundedCornerShape(14.dp),
+                    onClick = {
+                        followLocation = true
+                        when {
+                            !fine -> requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION))
+                            !runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                    .onFailure { Toast.makeText(context, gpsStatus, Toast.LENGTH_SHORT).show() }
+                            !hasFix || SystemClock.elapsedRealtimeNanos() - lastFixElapsedNanos !in 0L..9_999_999_999L -> {
+                                cameraCentered = false
+                                permissionRefresh++
+                                Toast.makeText(context, "Waiting for a fresh GPS fix", Toast.LENGTH_SHORT).show()
+                            }
+                            else -> {
+                                mapView?.controller?.setZoom(17.0)
+                                mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
+                            }
+                        }
+                    }
+                ) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.current_location)) }
+                Column(Modifier.fillMaxWidth().background(
                 Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
             ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
@@ -565,11 +595,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     ScanButton(viewModel, startScan)
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = {
-                        followLocation = true
-                        mapView?.controller?.setZoom(17.0)
-                        mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
-                    }, enabled = hasFix) { Text("Recenter") }
                     TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
                         enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
                     TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
@@ -591,6 +616,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         else -> "Start wardriving"
                     })
                 }
+            }
             }
             if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
                 title = { Text("Delete saved session?") },

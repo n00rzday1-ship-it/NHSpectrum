@@ -9,7 +9,6 @@
     <string name="start_scan">स्कैन शुरू करें</string>
     <string name="pause_scan">रोकें</string>
     <string name="scan_sources">स्कैन स्रोत</string>
-    <string name="sources_note">स्रोत या अंतराल बदलने पर स्कैन रुकता है। ऐप छोड़ने पर स्कैन और यात्रा रिकॉर्डिंग रुकती है।</string>
     <string name="cellular">सेल्युलर · फ़ोन की अनुमति</string>
     <string name="saver">बैटरी बचत · वाई-फ़ाई और मॉडेम हर 60 सेकंड</string>
     <string name="display_group">नक्शा और डिस्प्ले</string>
@@ -59,4 +58,12 @@
 वायरलेस पहचान और स्थान मार्ग संवेदनशील व्यक्तिगत डेटा हो सकते हैं। निर्यात को सावधानी से संग्रहीत और साझा करें।
 
 पहचान सर्वोत्तम प्रयास पर आधारित है: Android अनुमतियाँ, हार्डवेयर, फ़र्मवेयर, RF परिस्थितियाँ और निर्माता प्रतिबंध उपलब्ध जानकारी को प्रभावित करते हैं। किसी फ़ील्ड का न होना डिवाइस या सिग्नल के न होने का प्रमाण नहीं है। GPS और सिग्नल शक्ति अनुमान बिल्कुल सटीक होने की गारंटी नहीं हैं।</string>
+    <string name="allow_scan">अनुमति दें</string>
+    <string name="resume_scan">जारी रखें</string>
+    <string name="auto_scan">ऐप खुला रहने पर स्कैन करें</string>
+    <string name="show_intro">शुरुआती ऐनिमेशन</string>
+    <string name="current_location">मौजूदा स्थान</string>
+    <string name="paired_audio">चुने गए पेयर किए हुए BLE डिवाइस के लिए बीप</string>
+    <string name="sources_note">वापस आने पर स्कैन जारी रहेगा। रोकने पर बंद रहेगा। ऐप छोड़ने पर मार्ग की रिकॉर्डिंग रुक जाती है।</string>
+    <string name="wifi_spectrum">वाई-फ़ाई स्पेक्ट्रम</string>
 </resources>

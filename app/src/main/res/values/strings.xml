@@ -8,7 +8,6 @@
     <string name="start_scan">Start scan</string>
     <string name="pause_scan">Pause</string>
     <string name="scan_sources">Scan sources</string>
-    <string name="sources_note">Source or interval changes pause scanning. Leaving the app stops scanning and route recording.</string>
     <string name="cellular">Cellular · phone permission</string>
     <string name="saver">Battery saver · 60 s Wi-Fi and modem interval</string>
     <string name="display_group">Map and display</string>
@@ -58,4 +57,12 @@
 Wireless identifiers and location trails can be sensitive personal data. Store and share exports carefully.
 
 Detection is best-effort: Android permissions, hardware, firmware, RF conditions and vendor restrictions affect what can be observed. Missing fields are not proof that a device or signal is absent. GPS and signal-strength estimates are not guaranteed to be exact.</string>
+    <string name="allow_scan">Allow access</string>
+    <string name="resume_scan">Resume</string>
+    <string name="auto_scan">Scan while the app is open</string>
+    <string name="show_intro">Launch animation</string>
+    <string name="current_location">Current location</string>
+    <string name="paired_audio">Beep for a selected paired BLE accessory</string>
+    <string name="sources_note">Scan resumes when you return. Pause keeps scanning off. Leaving the app stops route recording.</string>
+    <string name="wifi_spectrum">Wi-Fi spectrum</string>
 </resources>

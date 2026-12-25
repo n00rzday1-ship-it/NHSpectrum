@@ -2,6 +2,7 @@ package com.noorzzz.nhspectrum.data.repo
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothDevice
 import android.os.ParcelUuid
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult as BleScanResult
@@ -44,6 +45,8 @@ class ScannerRepository(private val context: Context) {
     val history = _history.asStateFlow()
     private var cellGeneration = 0L
     private var lastWifiUs = 0L
+    private var bluetoothPower: Boolean? = null
+    private var legacyOnly = false
     private var activeBle: ScanCallback? = null
     @Volatile private var bleScanning = false
     private val _bleStatus = MutableStateFlow("BLE scanner not started")
@@ -58,14 +61,21 @@ class ScannerRepository(private val context: Context) {
 
     // ---------- BLE passive discovery ----------
     @SuppressLint("MissingPermission")
-    fun startBleScan() {
-        if (bleScanning) {
-            // Some Android stacks drop the callback silently when the radio goes off.
-            val enabled = runCatching { bluetoothManager?.adapter?.isEnabled }.getOrNull()
-            if (enabled != false) return
+    fun checkBluetoothPower() {
+        val on = runCatching { bluetoothManager?.adapter?.isEnabled }.getOrNull() ?: return
+        if (on == bluetoothPower) return
+        bluetoothPower = on
+        if (on) startBleScan() else {
             stopBleScan()
+            bleCache.clear()
+            _snapshot.value = _snapshot.value.copy(ble = emptyList(), drones = emptyList())
+            _bleStatus.value = "Bluetooth is off"
         }
+    }
 
+    @SuppressLint("MissingPermission")
+    fun startBleScan() {
+        if (bleScanning) return
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
             _bleStatus.value = "BLE is not supported by this device"
             return
@@ -79,15 +89,29 @@ class ScannerRepository(private val context: Context) {
         val adapter = bluetoothManager?.adapter
         if (adapter == null) { _bleStatus.value = "Bluetooth adapter unavailable"; return }
         val enabled = try { adapter.isEnabled } catch (_: SecurityException) { null }
+        bluetoothPower = enabled
         if (enabled == false) { _bleStatus.value = "Turn Bluetooth on to scan nearby BLE advertisements"; return }
         val scanner = try { adapter.bluetoothLeScanner } catch (_: SecurityException) { null }
         if (scanner == null) { _bleStatus.value = "BLE scanner unavailable"; return }
         try {
-            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).setReportDelay(0L).build()
-            val callback = newBleCallback()
-            scanner.startScan(null, settings, callback)
+            val extended = !legacyOnly && runCatching { adapter.isLeExtendedAdvertisingSupported }.getOrDefault(false)
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+                .setLegacy(!extended).setReportDelay(0L).build()
+            val callback = newBleCallback(extended)
             activeBle = callback
             bleScanning = true
+            try {
+                scanner.startScan(null, settings, callback)
+            } catch (error: Exception) {
+                activeBle = null
+                bleScanning = false
+                if (extended && error !is SecurityException) {
+                    legacyOnly = true
+                    startBleScan()
+                    return
+                }
+                throw error
+            }
             _bleStatus.value = "Scanning for nearby BLE advertisements"
         } catch (e: SecurityException) {
             _bleStatus.value = "Bluetooth permission denied by Android"
@@ -108,7 +132,8 @@ class ScannerRepository(private val context: Context) {
         _bleStatus.value = "BLE scan paused"
     }
 
-    private fun newBleCallback(): ScanCallback = object : ScanCallback() {
+    @SuppressLint("MissingPermission")
+    private fun newBleCallback(extended: Boolean): ScanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: BleScanResult) {
             try {
                 if (activeBle !== this || !bleScanning || RadioMetadata.validSignalDbm(result.rssi) == null) return
@@ -120,30 +145,25 @@ class ScannerRepository(private val context: Context) {
                 val displayAddress = exposedAddress ?: "Not exposed by Android"
                 val companies = record?.manufacturerSpecificData
                 val ids = if (companies == null) emptyList() else List(companies.size()) { companies.keyAt(it) }
-                val services = record?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
+                val services = (record?.serviceUuids.orEmpty() + record?.serviceData?.keys.orEmpty())
+                    .map { it.uuid.toString() }.distinct()
+                val previous = bleCache[address]
+                if (previous != null && previous.lastSeen > now) return
+                val paired = runCatching { result.device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+                val label = record?.deviceName.orEmpty().ifBlank {
+                    if (paired) runCatching { result.device.name }.getOrNull().orEmpty() else ""
+                }
                 bleCache[address] = BleSignal(
-                    id = address, name = record?.deviceName.orEmpty(), address = displayAddress, rssi = result.rssi,
+                    id = address, name = label, address = displayAddress, rssi = result.rssi,
                     txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }, lastSeen = now,
-                    companyIds = ids, serviceUuids = services,
+                    companyIds = ids, serviceUuids = services, paired = paired, extended = !result.isLegacy,
                     connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else null
                 )
 
                 // OpenDroneID BLE advertisements: service UUID 0xFFFA, app code 0x0D.
-                val rid = record?.getServiceData(ridUuid)
-                if (rid != null && rid.size >= 27 && (rid[0].toInt() and 0xFF) == 0x0D) {
-                    val message = rid.copyOfRange(2, 27)
-                    // ASTM/OpenDroneID message type is the high nibble of the message header.
-                    val messageType = (message[0].toInt() and 0xF0) ushr 4
+                RemoteFrame.category(record?.getServiceData(ridUuid))?.let { category ->
                     val droneId = "BLE-RID:" + address
-                    val label = when (messageType) {
-                        0 -> "Basic ID"
-                        1 -> "Location"
-                        4 -> "System"
-                        5 -> "Operator ID"
-                        else -> "Other"
-                    }
-                    // Retain frame category only. Do not decode aircraft or operator coordinates.
-                    val drone = DroneSignal(droneId, "Remote ID · $label", result.rssi, now)
+                    val drone = DroneSignal(droneId, "Remote ID · $category", result.rssi, now)
                     _snapshot.value = _snapshot.value.copy(
                         drones = (_snapshot.value.drones.filterNot { it.id == droneId } + drone).takeLast(128)
                     )
@@ -163,6 +183,11 @@ class ScannerRepository(private val context: Context) {
             if (activeBle !== this) return
             activeBle = null
             bleScanning = false
+            if (extended && errorCode == ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED) {
+                legacyOnly = true
+                startBleScan()
+                return
+            }
             _bleStatus.value = when (errorCode) {
                 ScanCallback.SCAN_FAILED_ALREADY_STARTED -> "BLE scan already active"
                 ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "BLE scanner registration failed"
@@ -266,10 +291,20 @@ class ScannerRepository(private val context: Context) {
                     security = RadioMetadata.securityFromCapabilities(security),
                     ciphers = RadioMetadata.ciphers(security),
                     lastSeen = measured,
+                    centerMhz = r.centerFreq0.takeIf { it > 0 },
+                    secondCenterMhz = r.centerFreq1.takeIf { r.channelWidth == ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ && it > 0 },
+                    standard = if (Build.VERSION.SDK_INT >= 30) when (r.wifiStandard) {
+                        ScanResult.WIFI_STANDARD_LEGACY -> "802.11a/b/g"
+                        ScanResult.WIFI_STANDARD_11N -> "Wi-Fi 4 · 802.11n"
+                        ScanResult.WIFI_STANDARD_11AC -> "Wi-Fi 5 · 802.11ac"
+                        ScanResult.WIFI_STANDARD_11AX -> "Wi-Fi 6 · 802.11ax"
+                        ScanResult.WIFI_STANDARD_11BE -> "Wi-Fi 7 · 802.11be"
+                        else -> null
+                    } else null,
                     channelWidthMhz = when (r.channelWidth) {
                         ScanResult.CHANNEL_WIDTH_20MHZ -> 20
                         ScanResult.CHANNEL_WIDTH_40MHZ -> 40
-                        ScanResult.CHANNEL_WIDTH_80MHZ -> 80
+                        ScanResult.CHANNEL_WIDTH_80MHZ, ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ -> 80
                         ScanResult.CHANNEL_WIDTH_160MHZ -> 160
                         ScanResult.CHANNEL_WIDTH_320MHZ -> 320
                         else -> null
@@ -281,7 +316,7 @@ class ScannerRepository(private val context: Context) {
             val latest = results.maxOfOrNull { if (it.timestamp / 1000L <= elapsed) it.timestamp else 0L } ?: 0L
             lastWifiUs = maxOf(lastWifiUs, latest)
             _history.value = ChannelHistory.append(_history.value, batch)
-            _wifiStatus.value = if (batch.isEmpty()) "No new valid readings" else "Last batch · ${batch.size} new readings"
+            _wifiStatus.value = if (batch.isEmpty()) "No new valid readings" else "${batch.size} new readings"
             expire()
         } catch (e: Exception) {
             _wifiStatus.value = "Wi-Fi results unavailable"
@@ -408,7 +443,10 @@ class ScannerRepository(private val context: Context) {
         val now = System.currentTimeMillis()
         wifiCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
         bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
-        if (bleScanning) _bleStatus.value = "Listening · ${bleCache.size} recent readings"
+        if (bleScanning) _bleStatus.value =
+            if (context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false)
+                "Enable phone location for BLE results"
+            else "Listening · ${bleCache.size} recent BLE readings"
         _snapshot.value = _snapshot.value.copy(
             wifi = wifiCache.values.sortedByDescending { it.rssi },
             ble = bleCache.values.sortedByDescending { it.rssi },
@@ -438,6 +476,7 @@ class ScannerRepository(private val context: Context) {
         cellGeneration++
         unregisterWifiReceiver()
         stopBleScan()
+        bluetoothPower = null
         _wifiStatus.value = "Paused"
         _cellStatus.value = "Paused"
         _bleStatus.value = "Paused"

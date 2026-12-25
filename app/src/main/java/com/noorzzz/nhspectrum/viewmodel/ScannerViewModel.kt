@@ -78,7 +78,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun configure(next: FieldSettings) {
         val old = _settings.value
         if (old.wifi != next.wifi || old.bluetooth != next.bluetooth ||
-            old.cellular != next.cellular || old.economy != next.economy) stopScanning()
+            old.cellular != next.cellular || old.economy != next.economy || !next.autoScan) suspendScan()
         _settings.value = next
         next.save(getApplication())
     }
@@ -145,9 +145,19 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun resumeScanning() {
+        if (!_settings.value.autoScan) configure(_settings.value.copy(autoScan = true))
+        startScanning()
+    }
+
     fun startScanning() {
         val config = _settings.value
-        if (_running.value || !(config.wifi || config.bluetooth || config.cellular)) return
+        if (_running.value || !config.autoScan || !(config.wifi || config.bluetooth || config.cellular)) return
+        val app = getApplication<Application>()
+        fun granted(permission: String) = ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
+        val nearby = android.os.Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_SCAN)
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            !(config.wifi || (config.bluetooth && nearby) || (config.cellular && granted(Manifest.permission.READ_PHONE_STATE)))) return
         _running.value = true
         if (config.wifi) repo.registerWifiReceiver()
         scanJob = viewModelScope.launch {
@@ -156,8 +166,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 if (config.wifi) repo.startWifiScan()
                 if (config.bluetooth) repo.startBleScan()
                 if (config.cellular) repo.scanCell()
-                repeat(period) {
+                repeat(period) { tick ->
                     delay(1000)
+                    if (config.bluetooth && tick % 2 == 1) repo.checkBluetoothPower()
                     repo.expire()
                 }
             }
@@ -165,6 +176,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun stopScanning() {
+        configure(_settings.value.copy(autoScan = false))
+    }
+
+    private fun suspendScan() {
         scanJob?.cancel()
         scanJob = null
         _running.value = false
@@ -172,7 +187,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun background() {
-        stopScanning()
+        suspendScan()
         wardrive.stop()
     }
 

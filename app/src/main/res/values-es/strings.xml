@@ -9,7 +9,6 @@
     <string name="start_scan">Iniciar</string>
     <string name="pause_scan">Pausa</string>
     <string name="scan_sources">Fuentes de escaneo</string>
-    <string name="sources_note">Cambiar fuentes o intervalos pausa el escaneo. Al salir se detienen el escaneo y la grabación.</string>
     <string name="cellular">Red móvil · permiso de teléfono</string>
     <string name="saver">Ahorro · Wi-Fi y módem cada 60 s</string>
     <string name="display_group">Mapa y pantalla</string>
@@ -59,4 +58,12 @@
 Los identificadores inalámbricos y los registros de ubicación pueden ser datos personales sensibles. Guarda y comparte las exportaciones con cuidado.
 
 La detección es de mejor esfuerzo: los permisos de Android, el hardware, el firmware, las condiciones de radiofrecuencia y las restricciones del fabricante afectan a lo que se puede observar. La ausencia de campos no demuestra que un dispositivo o señal no exista. Las estimaciones GPS y de intensidad de señal no son necesariamente exactas.</string>
+    <string name="allow_scan">Dar acceso</string>
+    <string name="resume_scan">Reanudar</string>
+    <string name="auto_scan">Escanear con la aplicación abierta</string>
+    <string name="show_intro">Animación inicial</string>
+    <string name="current_location">Ubicación actual</string>
+    <string name="paired_audio">Pitido para el accesorio BLE vinculado seleccionado</string>
+    <string name="sources_note">Al volver, el escaneo continúa salvo si lo pausas. Al salir se detiene la grabación de la ruta.</string>
+    <string name="wifi_spectrum">Espectro Wi-Fi</string>
 </resources>

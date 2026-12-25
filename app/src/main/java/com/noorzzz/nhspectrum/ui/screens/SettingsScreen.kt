@@ -107,13 +107,16 @@ fun SettingsScreen(vm: ScannerViewModel) {
         SettingsSection(stringResource(R.string.scan_sources)) {
             Text(stringResource(R.string.sources_note), color = TextDim, fontSize = 13.sp)
             Choice("Wi-Fi", config.wifi) { vm.configure(config.copy(wifi = it)) }
-            Choice("Bluetooth LE", config.bluetooth) { vm.configure(config.copy(bluetooth = it)) }
+            Choice("Bluetooth", config.bluetooth) { vm.configure(config.copy(bluetooth = it)) }
             Choice(stringResource(R.string.cellular), config.cellular) { vm.configure(config.copy(cellular = it)) }
+            Choice(stringResource(R.string.auto_scan), config.autoScan) { vm.configure(config.copy(autoScan = it)) }
+            Choice(stringResource(R.string.paired_audio), config.pairedAudio) { vm.configure(config.copy(pairedAudio = it)) }
             Choice(stringResource(R.string.saver), config.economy) { vm.configure(config.copy(economy = it)) }
         }
         SettingsSection(stringResource(R.string.display_group)) {
             Choice(stringResource(R.string.cached), config.offlineMap) { vm.configure(config.copy(offlineMap = it)) }
             Choice(stringResource(R.string.samples), config.showDensity) { vm.configure(config.copy(showDensity = it)) }
+            Choice(stringResource(R.string.show_intro), config.showIntro) { vm.configure(config.copy(showIntro = it)) }
             Choice(stringResource(R.string.reduce_motion), config.quietDisplay) { vm.configure(config.copy(quietDisplay = it)) }
             Text(stringResource(R.string.tiles_note), fontSize = 13.sp, color = TextDim)
         }
