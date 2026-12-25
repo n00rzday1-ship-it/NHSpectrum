@@ -60,8 +60,6 @@ import com.noorzzz.nhspectrum.data.models.Waypoint
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.res.stringResource
-import com.noorzzz.nhspectrum.R
 
 private const val MAP_TAG = "NHSpectrum.Map"
 
@@ -103,7 +101,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     var followLocation by remember { mutableStateOf(true) }
     var gpsStatus by remember { mutableStateOf("WAITING FOR GPS") }
     var tileSuccess by remember { mutableIntStateOf(0) }
-    var tileFailures by remember { mutableIntStateOf(0) }
     var mapStatus by remember { mutableStateOf("STARTING MAP ENGINE") }
     var mapError by remember { mutableStateOf<String?>(null) }
 
@@ -198,8 +195,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
 
     // For wardriving, use fresh satellite GPS measurements rather than a cached
     // fused/network location which can remain nearly stationary during movement.
-    DisposableEffect(context, locationManager, locationListener, permissionRefresh) {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    DisposableEffect(context, locationManager, locationListener, permissionRefresh, fine) {
         var registered = false
         try {
             if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
@@ -502,7 +499,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                                     mapStatus = "OpenStreetMap · tiles ready"
                                 }
                                 MapTileProviderBase.MAPTILE_FAIL_ID -> {
-                                    tileFailures = 1
                                     if (tileSuccess == 0) mapStatus = "Tile request failed"
                                 }
                             }
@@ -571,6 +567,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = {
                         followLocation = true
+                        mapView?.controller?.setZoom(17.0)
                         mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
                     }, enabled = hasFix) { Text("Recenter") }
                     TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },

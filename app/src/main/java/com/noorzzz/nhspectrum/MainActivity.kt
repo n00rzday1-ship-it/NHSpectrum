@@ -24,6 +24,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.compose.ui.graphics.Color
 import com.noorzzz.nhspectrum.ui.theme.setAccentColor
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -63,7 +64,8 @@ class MainActivity : AppCompatActivity() {
                     modifier = Modifier.fillMaxSize()
                 ) {
                     composable("boot") {
-                        BootScreen(viewModel.settings.value.quietDisplay) {
+                        val settings by viewModel.settings.collectAsStateWithLifecycle()
+                        BootScreen(settings.quietDisplay) {
                             navController.navigate("main") {
                                 popUpTo("boot") { inclusive = true }
                             }

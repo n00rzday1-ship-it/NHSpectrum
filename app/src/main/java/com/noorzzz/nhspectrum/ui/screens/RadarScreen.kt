@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsBike
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -40,8 +41,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 internal fun FieldPanel(title: String, body: @Composable ColumnScope.() -> Unit) {
@@ -105,7 +104,7 @@ internal fun RadioGlyph(kind: RadioIcon, color: Color, modifier: Modifier = Modi
         RadioIcon.HID -> Icons.Outlined.Keyboard
         RadioIcon.AUDIO -> Icons.Outlined.Headphones
         RadioIcon.WEATHER -> Icons.Outlined.Cloud
-        RadioIcon.CYCLING -> Icons.Outlined.DirectionsBike
+        RadioIcon.CYCLING -> Icons.AutoMirrored.Outlined.DirectionsBike
         RadioIcon.BEACON -> Icons.Outlined.Sensors
         else -> Icons.Outlined.Bluetooth
     }
@@ -146,14 +145,18 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val all = remember(snapshot) { snapshot.readings() }
     val filtered = remember(all,filter) { all.filter { filter == -1 || it.group == filter } }
-    val pages = maxOf(1,(filtered.size + 15) / 16)
-    val current = page.coerceAtMost(pages - 1)
-    val shown = filtered.drop(current*16).take(16)
-    val selected = shown.find { it.key == picked }
     val heading = if (goal != null) trueHeading(vm) else null
     val direction = guide?.let { g -> heading?.takeIf { g.distance > g.uncertainty }?.let { relativeBearing(g.bearing,it) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val plotSize = minOf(maxWidth - 24.dp, maxOf(maxHeight - 242.dp, 252.dp), 510.dp)
+        val layout = remember(filtered, plotSize) {
+            arrangeRings(filtered.map { strengthRadius(it.dbm, it.group == 2) }, plotSize.value / 2 - 21f)
+        }
+        val pages = layout.size
+        val current = page.coerceAtMost(pages - 1)
+        val slots = layout[current]
+        val shown = slots.map { filtered[it.index] }
+        val selected = shown.find { it.key == picked }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -180,7 +183,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
                 }
                 ScanButton(vm, start)
             }
-            RadarPlot(plotSize, shown, running && !config.quietDisplay, picked, direction) {
+            RadarPlot(plotSize, shown, slots, running && !config.quietDisplay, picked, direction) {
                 picked = if (picked == it) null else it
             }
             if (goal != null) {
@@ -229,7 +232,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit) {
 }
 
 @Composable
-private fun RadarPlot(diameter: androidx.compose.ui.unit.Dp, shown: List<Reading>, sweeping: Boolean,
+private fun RadarPlot(diameter: androidx.compose.ui.unit.Dp, shown: List<Reading>, slots: List<RingSlot>, sweeping: Boolean,
     selected: String?, direction: Double?, pick: (String) -> Unit) {
     val sweep = if (sweeping) rememberInfiniteTransition(label = "Sweep").animateFloat(
         0f, 360f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "Angle") else null
@@ -259,27 +262,10 @@ private fun RadarPlot(diameter: androidx.compose.ui.unit.Dp, shown: List<Reading
             drawCircle(Accent.copy(alpha = .17f), 9.dp.toPx())
             drawCircle(Accent, 3.dp.toPx())
         }
-        // Allocate distinct slots around the measured ring. A full sector spills to
-        // its nearest free neighbor so collocated icons remain independently tappable.
-        val slots = remember(shown, radius) {
-            val occupied = mutableListOf<Offset>()
-            shown.map { item ->
-                val d = radius.value * strengthRadius(item.dbm, item.group == 2)
-                val start = Math.floorMod(item.key.hashCode(), 72)
-                val options = (0 until 72).map { i ->
-                    val theta = Math.toRadians(5.0 * (start + (if (i%2 == 0) -i/2 else (i+1)/2)))
-                    Offset(d*cos(theta).toFloat(), d*sin(theta).toFloat())
-                }
-                fun spacing(o: Offset) = occupied.minOfOrNull { (it-o).getDistance() } ?: 1000f
-                val point = options.firstOrNull { spacing(it) >= 34f } ?: options.maxBy { spacing(it) }
-                occupied.add(point)
-                point
-            }
-        }
         shown.forEachIndexed { i, item ->
             val color = colors[item.group]
             val pos = slots[i]
-            Box(Modifier.offset(pos.x.dp, pos.y.dp).size(34.dp)
+            Box(Modifier.absoluteOffset(pos.x.dp, pos.y.dp).size(38.dp)
                 .semantics { contentDescription = "${labels[item.group]}, ${item.name}, ${item.metric}" }
                 .clickable { pick(item.key) }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(27.dp).background(if (selected == item.key) color else Panel2, CircleShape),

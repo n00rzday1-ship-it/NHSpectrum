@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -121,8 +120,8 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                             contentAlignment = Alignment.Center) {
                             Icon(icon, null, Modifier.size(22.dp), tint = tint)
                         }
-                        Text(label, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 9.sp,
-                            lineHeight = 12.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        Text(label, color = tint, fontWeight = FontWeight.SemiBold, fontSize = if (label.length >= 10) 8.sp else 9.sp,
+                            letterSpacing = 0.sp, lineHeight = 12.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                 }

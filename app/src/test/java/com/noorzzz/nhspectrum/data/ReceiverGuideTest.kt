@@ -31,4 +31,20 @@ class ReceiverGuideTest {
         assertTrue(strengthRadius(null,true) > strengthRadius(-150,true))
         assertTrue(strengthRadius(-160,true) < 1)
     }
+
+    @Test fun crowdedIconsKeepTheirStrengthAndNeverOverlap() {
+        val distances = List(512) { if (it < 80) .22f else .22f + (it%68) / 100f }
+        val pages = arrangeRings(distances, 112f)
+        assertEquals(distances.indices.toList(), pages.flatten().map { it.index })
+        for (page in pages) {
+            assertTrue(page.size in 1..16)
+            for (p in page) {
+                assertEquals(distances[p.index] * 112f, kotlin.math.hypot(p.x, p.y), .001f)
+                for (other in page) if (p != other) {
+                    assertTrue(kotlin.math.hypot(p.x - other.x, p.y - other.y) >= 39.99f)
+                }
+            }
+        }
+        assertTrue(arrangeRings(emptyList(), 112f).single().isEmpty())
+    }
 }
