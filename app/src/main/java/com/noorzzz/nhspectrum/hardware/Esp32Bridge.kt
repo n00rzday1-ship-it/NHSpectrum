@@ -36,12 +36,15 @@ class Esp32Bridge(private val context: Context) {
     private val _profile = MutableStateFlow<CompanionProfile?>(null)
     val profile: StateFlow<CompanionProfile?> = _profile
     @Volatile private var generation = 0L
+    private val management = EventWaterfall()
+    internal fun events() = management.snapshot(android.os.SystemClock.elapsedRealtime())
     private var lastHeartbeatMs = 0L
     fun expireHeartbeat() = synchronized(receiveLock) {
         if (_isReady.value && android.os.SystemClock.elapsedRealtime() - lastHeartbeatMs > 18000L) {
             _isReady.value = false
             _profile.value = null
             _flashSizeBytes.value = null
+            management.reset()
             _incoming.tryEmit("Companion heartbeat expired · request hello to identify it again")
         }
     }
@@ -221,6 +224,7 @@ class Esp32Bridge(private val context: Context) {
                     if (json.optString("type") == "hello_ack") {
                         val reported = CompanionProfile.parse(json.optInt("v"), json.optString("chip"),
                             json.optString("firmware"), json.optLong("flash_size_bytes", 0L))
+                        management.reset()
                         _profile.value = reported
                         _flashSizeBytes.value = reported?.capacity
                         _isReady.value = reported != null
@@ -229,7 +233,18 @@ class Esp32Bridge(private val context: Context) {
                     if (_isReady.value && json.optString("type") in setOf("hello_ack", "status")) {
                         lastHeartbeatMs = android.os.SystemClock.elapsedRealtime()
                     }
-                    if (_isReady.value) _incoming.tryEmit(line)
+                    if (_isReady.value) {
+                        if (_profile.value?.firmware?.startsWith("huntware-wroom32-health-") == false) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            when (json.optString("type")) {
+                                "status" -> management.status(now, json.optString("wifi_scan_state"),
+                                    json.optInt("wifi_channel",-1), json.optLong("dropped_events",-1))
+                                "wifi_management_event" -> management.event(now, json.optLong("seq",-1),
+                                    json.optString("subtype"), json.optInt("channel",-1), json.optInt("rssi_dbm",127))
+                            }
+                        }
+                        _incoming.tryEmit(line)
+                    }
                 } else if (line.all { it.code in 32..126 }) {
                     _incoming.tryEmit("Serial · " + line.take(240))
                 }
@@ -390,6 +405,7 @@ class Esp32Bridge(private val context: Context) {
         _isConnected.value = false
         synchronized(receiveLock) {
             receiveLine.reset()
+            management.reset()
             _isReady.value = false
             _profile.value = null
             _flashSizeBytes.value = null

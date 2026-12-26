@@ -5,11 +5,11 @@ import android.content.Context
 data class FieldSettings(
     val wifi: Boolean = true,
     val bluetooth: Boolean = true,
-    val cellular: Boolean = false,
+    val cellular: Boolean = true,
     val economy: Boolean = false,
     val showIntro: Boolean = true,
     val autoScan: Boolean = true,
-    val pairedAudio: Boolean = false
+    val pairedAudio: Boolean = true
 ) {
     fun save(context: Context) {
         context.getSharedPreferences("nhspectrum_prefs", Context.MODE_PRIVATE).edit()
@@ -21,9 +21,9 @@ data class FieldSettings(
 
     companion object {
         fun load(context: Context) = with(context.getSharedPreferences("nhspectrum_prefs", Context.MODE_PRIVATE)) {
-            FieldSettings(getBoolean("wifi", true), getBoolean("ble", true), getBoolean("cell", false),
+            FieldSettings(getBoolean("wifi", true), getBoolean("ble", true), getBoolean("cell", true),
                 getBoolean("economy", false), getBoolean("showIntro", true),
-                getBoolean("autoScan", true), getBoolean("pairedAudio", false))
+                getBoolean("autoScan", true), getBoolean("pairedAudio", true))
         }
     }
 }

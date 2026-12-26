@@ -15,15 +15,9 @@ import android.content.IntentFilter
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.telephony.CellInfo
-import android.telephony.CellInfoLte
-import android.telephony.CellInfoNr
-import android.telephony.TelephonyManager
 import android.util.Log
+import com.noorzzz.nhspectrum.data.cellular.AndroidModem
 import android.os.SystemClock
-import java.util.concurrent.TimeUnit
-import com.noorzzz.nhspectrum.data.cellular.CellCandidate
-import com.noorzzz.nhspectrum.data.cellular.CellIdentityValidator
 import androidx.core.content.ContextCompat
 import com.noorzzz.nhspectrum.data.wifi.WifiBandClassifier
 import com.noorzzz.nhspectrum.data.models.*
@@ -35,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ScannerRepository(private val context: Context) {
 
     private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    private val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val modem = AndroidModem(context)
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val _wifiStatus = MutableStateFlow("Paused")
     val wifiStatus = _wifiStatus.asStateFlow()
@@ -324,116 +318,23 @@ class ScannerRepository(private val context: Context) {
         }
     }
 
-    // ---------- Cellular (read-only serving/neighbor cell observations) ----------
-    @SuppressLint("MissingPermission")
-    fun scanCell() {
+    // Called from the foreground scan job. A canceled refresh cannot repopulate a paused UI.
+    suspend fun scanCell() {
         val request = ++cellGeneration
-        val locationGranted = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val phoneStateGranted = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        if (!locationGranted || !phoneStateGranted) {
-            _cellStatus.value = "Precise location and phone permission required"
-            return
-        }
-        val feature = if (Build.VERSION.SDK_INT >= 33) PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS
-            else PackageManager.FEATURE_TELEPHONY
-        if (telephonyManager == null || !context.packageManager.hasSystemFeature(feature)) {
-            _cellStatus.value = "Modem service unavailable"
-            Log.i("NHSpectrum", "Cell scan unavailable: this device does not expose telephony radio access")
-            _snapshot.value = _snapshot.value.copy(cell = emptyList())
-            return
-        }
-
         try {
-            _cellStatus.value = "Waiting for modem"
-            telephonyManager.requestCellInfoUpdate(context.mainExecutor, object : TelephonyManager.CellInfoCallback() {
-                override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
-                    if (request != cellGeneration) return
-                    val now = System.currentTimeMillis()
-                    val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
-                    val list = cellInfo.orEmpty().mapNotNull { info ->
-                        @Suppress("DEPRECATION")
-                        val timestampNanos = if (Build.VERSION.SDK_INT >= 30) TimeUnit.MILLISECONDS.toNanos(info.timestampMillis)
-                            else info.timeStamp
-                        val measured = MeasurementTime.epoch(timestampNanos / 1_000_000L,
-                            nowElapsedNanos / 1_000_000L, now, 120_000L) ?: return@mapNotNull null
-                        when (info) {
-                            is CellInfoLte -> {
-                                val identity = info.cellIdentity
-                                val strength = info.cellSignalStrength
-                                val candidate = CellCandidate(
-                                    technology = "LTE",
-                                    cellId = identity.ci.toLong(),
-                                    tac = identity.tac,
-                                    pci = identity.pci,
-                                    signalDbm = strength.rsrp.takeIf { it != Int.MAX_VALUE },
-                                    registered = info.isRegistered,
-                                    timestampNanos = timestampNanos
-                                )
-                                if (!CellIdentityValidator.validate(candidate, nowElapsedNanos).accepted) return@mapNotNull null
-                                val operator = identity.operatorAlphaShort?.toString().orEmpty()
-                                    .ifBlank { identity.operatorAlphaLong?.toString().orEmpty() }
-                                val bands = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    runCatching { identity.bands.filter { it > 0 }.joinToString(",") { "B$it" } }.getOrDefault("")
-                                } else ""
-                                CellSignal(
-                                    id = "LTE:${identity.ci}", type = "LTE", operator = operator,
-                                    cid = identity.ci.toLong(), tac = identity.tac, pci = identity.pci,
-                                    rsrp = strength.rsrp, rsrq = strength.rsrq.takeIf { it != Int.MAX_VALUE } ?: Int.MIN_VALUE,
-                                    band = bands, lastSeen = measured,
-                                    channelNumber = identity.earfcn.takeIf { it >= 0 } ?: Int.MIN_VALUE,
-                                    registered = info.isRegistered
-                                )
-                            }
-                            is CellInfoNr -> {
-                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@mapNotNull null
-                                val identity = info.cellIdentity
-                                val strength = info.cellSignalStrength
-                                val nci = readNumericProperty(identity, "getNci", -1L)
-                                val tac = readNumericProperty(identity, "getTac", -1L).toInt()
-                                val pci = readNumericProperty(identity, "getPci", -1L).toInt()
-                                val rsrp = readNumericProperty(strength, "getSsRsrp", Int.MAX_VALUE.toLong()).toInt()
-                                val candidate = CellCandidate(
-                                    technology = "NR", cellId = nci, tac = tac, pci = pci,
-                                    signalDbm = rsrp.takeIf { it != Int.MAX_VALUE },
-                                    registered = info.isRegistered, timestampNanos = timestampNanos
-                                )
-                                if (!CellIdentityValidator.validate(candidate, nowElapsedNanos).accepted) return@mapNotNull null
-                                val operator = identity.operatorAlphaShort?.toString().orEmpty()
-                                    .ifBlank { identity.operatorAlphaLong?.toString().orEmpty() }
-                                val bands = readIntArrayProperty(identity, "getBands").filter { it > 0 }.joinToString(",") { "n$it" }
-                                CellSignal(
-                                    id = "NR:$nci", type = "NR 5G", operator = operator,
-                                    cid = nci, tac = tac, pci = pci, rsrp = rsrp,
-                                    rsrq = readNumericProperty(strength, "getSsRsrq", Int.MAX_VALUE.toLong()).toInt()
-                                        .takeIf { it != Int.MAX_VALUE } ?: Int.MIN_VALUE,
-                                    band = bands, lastSeen = measured,
-                                    channelNumber = readNumericProperty(identity, "getNrarfcn", Int.MIN_VALUE.toLong()).toInt(),
-                                    registered = info.isRegistered
-                                )
-                            }
-                            else -> null
-                        }
-                    }.distinctBy { it.id }
-                    _cellStatus.value = "Last update · ${list.size} valid cells"
-                    _snapshot.value = _snapshot.value.copy(cell = list)
-                    Log.d("NHSpectrum", "Fresh modem cell update: accepted ${list.size} validated LTE/NR observations")
+            modem.refresh { readings, status ->
+                if (request == cellGeneration) {
+                    _snapshot.value = _snapshot.value.copy(cell = readings)
+                    _cellStatus.value = status
                 }
-
-                override fun onError(errorCode: Int, detail: Throwable?) {
-                    if (request != cellGeneration) return
-                    _cellStatus.value = "Modem error $errorCode"
-                    Log.w("NHSpectrum", "CellInfo update failed: error=$errorCode", detail)
-                }
-            })
-        } catch (e: SecurityException) {
-            _cellStatus.value = "Permission denied"
-            Log.w("NHSpectrum", "Android denied access to cellular information", e)
-        } catch (e: UnsupportedOperationException) {
-            _cellStatus.value = "Modem updates unsupported"
-            Log.i("NHSpectrum", "CellInfo update is unsupported on this device", e)
-        } catch (e: Exception) {
-            _cellStatus.value = "Cell update failed"
-            Log.e("NHSpectrum", "Cell scan failed", e)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            if (request == cellGeneration) {
+                _snapshot.value = _snapshot.value.copy(cell = emptyList())
+                _cellStatus.value = "Modem unavailable · check location and cellular access"
+            }
         }
     }
 
@@ -453,23 +354,6 @@ class ScannerRepository(private val context: Context) {
             cell = _snapshot.value.cell.filter { MeasurementTime.recent(it.lastSeen, now) },
             drones = _snapshot.value.drones.filter { MeasurementTime.recent(it.lastSeen, now) }
         )
-    }
-
-    // Reflection keeps this optional NR metadata compatible across vendor/API SDK stubs.
-    private fun readNumericProperty(target: Any, getter: String, fallback: Long): Long {
-        return try {
-            (target.javaClass.getMethod(getter).invoke(target) as? Number)?.toLong() ?: fallback
-        } catch (_: Exception) {
-            fallback
-        }
-    }
-
-    private fun readIntArrayProperty(target: Any, getter: String): IntArray {
-        return try {
-            target.javaClass.getMethod(getter).invoke(target) as? IntArray ?: intArrayOf()
-        } catch (_: Exception) {
-            intArrayOf()
-        }
     }
 
     fun pause() {

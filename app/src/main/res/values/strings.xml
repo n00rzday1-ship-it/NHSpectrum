@@ -53,4 +53,5 @@
     <string name="wifi_spectrum">Wi-Fi spectrum</string>
     <string name="interface_font">INTERFACE FONT</string>
     <string name="settings_disclaimer_text">Use NHSpectrum only where you have permission to scan. Signal strength cannot give a device location. Remote ID hints are unverified.\n\nSet your destination before moving. Use the pin as a straight-line guide and stop safely before touching the screen. GPS can drift.\n\nOnline maps request the area you view from OpenStreetMap. Route exports contain precise phone coordinates. Keep exports and diagnostics private. Flashing firmware can erase data or leave a board unusable.</string>
+    <string name="locator_note">On Radar, select a paired BLE accessory and tap Locate my accessory. Faster beeps mean stronger reception. Use media volume.</string>
 </resources>

@@ -72,10 +72,35 @@ class FieldSmokeTest {
         ui.onNodeWithText("No compatible Remote ID frames received").assertExists()
         tab("SETTINGS")
         ui.onNodeWithText("Launch animation").performScrollTo().assertIsOn()
-        ui.onNodeWithText("Beep for a selected paired BLE accessory").performScrollTo().assertIsOff()
+        val beeps = ui.onNodeWithText("Beep for a selected paired BLE accessory")
+        beeps.performScrollTo().assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithText("Test beep").assertDoesNotExist()
+        ui.activityRule.scenario.recreate()
+        beeps.performScrollTo().assertIsOff().performClick().assertIsOn()
+        ui.onNodeWithText("Test beep").assertExists()
         ui.onNodeWithText("Scan while the app is open").performScrollTo().performClick().assertIsOff()
         ui.activityRule.scenario.recreate()
         ui.onNodeWithText("Scan while the app is open").performScrollTo().assertIsOff().performClick().assertIsOn()
+    }
+
+    @Test fun cellControlsAndWaterfallWithoutHardware() {
+        overview()
+        ui.onNodeWithText("CELL").performClick()
+        ui.onNodeWithText("Cellular reception").assertExists()
+        ui.onNodeWithText("Allow cellular access").assertHasClickAction()
+        tab("SCAN")
+        ui.onNodeWithText("Cell").performScrollTo().performClick()
+        ui.onNodeWithText("No recent cell readings").assertExists()
+        tab("HARDWARE")
+        ui.onNodeWithText("Deauth waterfall").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Read monitor status").assertIsNotEnabled()
+        tab("SETTINGS")
+        ui.onNodeWithText("Cellular · phone permission").performScrollTo().assertIsOn().performClick()
+        tab("RADAR")
+        ui.onNodeWithText("CELL").performClick()
+        ui.onNodeWithText("Enable cellular").assertExists()
+        tab("SETTINGS")
+        ui.onNodeWithText("Cellular · phone permission").performScrollTo().assertIsOff().performClick()
     }
 
     @Test fun fontChoiceAndCredits() {
@@ -84,7 +109,7 @@ class FieldSmokeTest {
         ui.onNodeWithText("Use cached map tiles only").assertDoesNotExist()
         ui.onNodeWithText("Hack Mono").performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("Hack Mono").assertIsSelected()
-        ui.onNodeWithText("NHSpectrum V.0.07").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("NHSpectrum V.${BuildConfig.VERSION_NAME}").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Created by Noorzzz").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("System").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
     }

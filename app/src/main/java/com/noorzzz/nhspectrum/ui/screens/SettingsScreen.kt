@@ -94,8 +94,12 @@ fun SettingsScreen(vm: ScannerViewModel) {
             Choice("Bluetooth", config.bluetooth) { vm.configure(config.copy(bluetooth = it)) }
             Choice(stringResource(R.string.cellular), config.cellular) { vm.configure(config.copy(cellular = it)) }
             Choice(stringResource(R.string.auto_scan), config.autoScan) { vm.configure(config.copy(autoScan = it)) }
-            Choice(stringResource(R.string.paired_audio), config.pairedAudio) { vm.configure(config.copy(pairedAudio = it)) }
             Choice(stringResource(R.string.saver), config.economy) { vm.configure(config.copy(economy = it)) }
+        }
+        SettingsSection(stringResource(R.string.settings_locator)) {
+            Choice(stringResource(R.string.paired_audio), config.pairedAudio) { vm.configure(config.copy(pairedAudio = it)) }
+            Text(stringResource(R.string.locator_note), color = TextDim, fontSize = 13.sp)
+            if (config.pairedAudio) TestBeep()
         }
         SettingsSection(stringResource(R.string.settings_language)) {
             Box {

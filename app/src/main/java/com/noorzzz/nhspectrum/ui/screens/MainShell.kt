@@ -80,6 +80,14 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
             permissionRequest.launch(needs.toTypedArray())
         else vm.resumeScanning()
     }
+    fun enableCell() {
+        val access = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.READ_PHONE_STATE)
+        if (!config.cellular) vm.configure(config.copy(cellular = true))
+        if (access.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
+            permissionRequest.launch(access)
+        else vm.resumeScanning()
+    }
     // Returning to the foreground never opens a permission dialog or restarts a route.
     LaunchedEffect(phase, config) {
         if (phase == Lifecycle.State.RESUMED) vm.startScanning()
@@ -106,14 +114,14 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                 MapScreen(vm, visible = page == 2, startScan = ::start)
             }
             when (page) {
-                0 -> if (active) RadarScreen(vm, ::start) { openSpectrum = true; page = 1 }
+                0 -> if (active) RadarScreen(vm, ::start, ::enableCell) { openSpectrum = true; page = 1 }
                 1 -> Column {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.scan_sources), color = TextDim, modifier = Modifier.weight(1f))
                         ScanButton(vm, ::start)
                     }
                     if (running && missingGrant) TextButton(onClick = ::start) { Text(stringResource(R.string.allow_scan)) }
-                    ScannerScreen(vm, openSpectrum)
+                    ScannerScreen(vm, openSpectrum, ::enableCell)
                 }
                 3 -> if (active) SatsScreen()
                 4 -> OpsScreen(vm, openGuide = { page = 7 }, openConsole = { page = 5 })

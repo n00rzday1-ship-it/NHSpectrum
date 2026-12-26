@@ -33,18 +33,30 @@ data class BleSignal(
 
 data class CellSignal(
     val id: String,
-    val type: String,          // LTE / NR
+    val type: String,
     val operator: String,
     val cid: Long,
     val tac: Int,
     val pci: Int,
-    val rsrp: Int,
+    val powerDbm: Int,
     val rsrq: Int,
     val band: String = "",
     val lastSeen: Long = System.currentTimeMillis(),
     val channelNumber: Int = Int.MIN_VALUE,
-    val registered: Boolean = false
-)
+    val registered: Boolean = false,
+    val metric: String = "RSRP",
+    val plmn: String = "",
+    val slot: Int? = null,
+    val signalOnly: Boolean = false
+) {
+    val role get() = when {
+        signalOnly -> "Signal only"
+        registered -> "Serving"
+        else -> "Neighbor"
+    }
+    val heading get() = listOfNotNull(slot?.let { "SIM $it" }, operator.ifBlank { plmn }.ifBlank { null }, type)
+        .joinToString(" · ")
+}
 
 data class DroneSignal(
     val id: String,

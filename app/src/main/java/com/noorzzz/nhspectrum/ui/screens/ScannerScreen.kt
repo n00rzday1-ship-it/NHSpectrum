@@ -32,7 +32,7 @@ import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 private data class Detail(val title: String, val category: String, val fields: List<Pair<String, String>>)
 
 @Composable
-fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean) {
+fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean, enableCell: () -> Unit) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val bleStatus by viewModel.bleStatus.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(if (openSpectrum) 4 else 0) }
@@ -66,9 +66,14 @@ fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean) {
                         }
                     }
                     2 -> {
-                        item { Text(if (config.cellular) cellStatus else "Enable Cellular in Settings", color = TextDim) }
-                        items(snapshot.cell.sortedWith(compareByDescending<CellSignal> { it.registered }.thenByDescending { if (it.rsrp == Int.MIN_VALUE) -200 else it.rsrp })) { s ->
-                            SignalCard("${if (s.registered) "SERVING · " else ""}${s.type} · ${s.operator.ifBlank { "Operator unavailable" }}", "CID ${displayCell(s.cid)} · TAC ${displayCell(s.tac.toLong())} · PCI ${displayCell(s.pci.toLong())}", if (s.rsrp == Int.MIN_VALUE) "N/A" else "${s.rsrp} dBm", CellColor) {
+                        item { CellSummary(snapshot.cell, config.cellular, running, cellStatus, enableCell) }
+                        items(snapshot.cell, key = { it.id }) { s ->
+                            val label = when {
+                                s.signalOnly -> "Signal only · no cell identity"
+                                else -> listOf(s.role, s.band, s.metric,
+                                    if (s.cid >= 0) "CID ${s.cid}" else "Partial ID").filter { it.isNotBlank() }.joinToString(" · ")
+                            }
+                            SignalCard(s.heading, label, "${s.powerDbm} dBm", CellColor) {
                                 selected = "c" + s.id
                             }
                         }
@@ -128,16 +133,27 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
         ))
     }
     'c' -> snapshot.cell.find { it.id == key.drop(1) }?.let { s ->
-        Detail("${s.type} cell", "CELLULAR", listOf(
-            "Technology" to s.type, "Operator" to s.operator.ifBlank { "Unavailable" },
-            "Cell ID" to displayCell(s.cid), "TAC" to displayCell(s.tac.toLong()),
-            "PCI" to displayCell(s.pci.toLong()), "Registered / serving" to if (s.registered) "Yes" else "No",
-            "Band" to s.band.ifBlank { "Not exposed by Android" },
-            (if (s.type.startsWith("NR")) "NR-ARFCN" else "EARFCN") to displayCell(s.channelNumber.toLong()),
-            "RSRP" to displaySignal(s.rsrp).let { if (it == "Unavailable") it else "${it} dBm" },
-            "RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "${it} dB" },
-            "Last seen" to formatTimestamp(s.lastSeen)
-        ))
+        val legacy = s.type in listOf("GSM", "WCDMA", "TD-SCDMA")
+        val physical = when (s.type) { "GSM" -> "BSIC"; "WCDMA" -> "PSC"; "TD-SCDMA" -> "CPID"; else -> "PCI" }
+        val channel = when (s.type) { "LTE" -> "EARFCN"; "NR 5G" -> "NR-ARFCN"; "GSM" -> "ARFCN"; else -> "UARFCN" }
+        Detail(s.heading, "CELLULAR", buildList {
+            add("Measurement" to s.role)
+            add("Technology" to s.type)
+            add("Operator" to s.operator.ifBlank { "Unavailable" })
+            add("MCC + MNC" to s.plmn.ifBlank { "Unavailable" })
+            add(s.metric to "${s.powerDbm} dBm")
+            if (!s.signalOnly) {
+                add("Cell ID" to displayCell(s.cid))
+                add((if (legacy) "LAC" else "TAC") to displayCell(s.tac.toLong()))
+                add(physical to displayCell(s.pci.toLong()))
+                add(channel to displayCell(s.channelNumber.toLong()))
+                if (!legacy) {
+                    add("Band" to s.band.ifBlank { "Unavailable" })
+                    add("RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "$it dB" })
+                }
+            } else add("Source" to "Recent SIM signal · cell identity unavailable")
+            add("Last seen" to formatTimestamp(s.lastSeen))
+        })
     }
     'd' -> snapshot.drones.find { it.id == key.drop(1) }?.let { s ->
         Detail("Remote ID hint", "BLUETOOTH LE", listOf(
@@ -254,5 +270,37 @@ private fun WifiCard(sig: WifiSignal, onClick: () -> Unit) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("${sig.rssi} dBm", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+internal fun CellSummary(cells: List<CellSignal>, enabled: Boolean, running: Boolean, status: String,
+    enable: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val phoneAccess = context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    FieldPanel("Cellular reception") {
+        Text(when {
+            !enabled -> "Cellular is off"
+            !running -> "Allow precise location and resume the survey"
+            else -> status
+        }, color = TextDim, fontSize = 13.sp)
+        if (enabled && running) {
+            val serving = cells.count { it.registered }
+            val levels = cells.count { it.signalOnly }
+            Text("$serving serving  ·  ${cells.size-serving-levels} neighbor  ·  $levels signal only",
+                color = CellColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (!enabled || !running || !phoneAccess) {
+            TextButton(onClick = enable) {
+                Text(when {
+                    !enabled -> "Enable cellular"
+                    !running -> "Allow cellular access"
+                    else -> "Allow SIM labels"
+                })
+            }
+        }
+        Text("Only cells reported by Android appear. Multiple cells may share a tower.",
+            color = TextDim, fontSize = 12.sp)
     }
 }

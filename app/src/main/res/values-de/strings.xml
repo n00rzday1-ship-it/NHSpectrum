@@ -54,4 +54,5 @@
     <string name="wifi_spectrum">WLAN-Spektrum</string>
     <string name="interface_font">SCHRIFTART</string>
     <string name="settings_disclaimer_text">Nur mit Erlaubnis scannen. Die Signalstärke liefert keinen Gerätestandort. Remote-ID-Hinweise sind unbestätigt.\n\nDie Linie zeigt die Luftlinie. GPS kann abweichen. Vor der Bedienung sicher anhalten.\n\nOpenStreetMap erhält den Kartenausschnitt. Berichte und Routen mit genauen Koordinaten privat halten. Firmware-Updates können Daten löschen oder das Board unbrauchbar machen.</string>
+    <string name="locator_note">Wähle ein gekoppeltes BLE-Gerät auf dem Radar und tippe auf Locate my accessory. Ein stärkeres Signal erzeugt schnellere Töne. Stelle die Medienlautstärke ein.</string>
 </resources>

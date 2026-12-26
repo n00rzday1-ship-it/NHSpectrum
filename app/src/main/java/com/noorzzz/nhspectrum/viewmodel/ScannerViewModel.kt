@@ -95,6 +95,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val espProfile = esp32.profile
     val espConnected = esp32.isConnected
     val linkId get() = esp32.linkId
+    internal fun managementWindow() = esp32.events()
     fun refreshUsb() = esp32.refreshInventory()
     val espConnecting: StateFlow<Boolean> = esp32.isConnecting
     val espReady: StateFlow<Boolean> = esp32.isReady
@@ -112,6 +113,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     ))
     val terminalLines: StateFlow<List<String>> = _terminalLines.asStateFlow()
     private var scanJob: Job? = null
+    private var cellJob: Job? = null
     private val _firmwareBusy = MutableStateFlow(false)
     val firmwareBusy: StateFlow<Boolean> = _firmwareBusy.asStateFlow()
     private val _firmwareProgress = MutableStateFlow(0)
@@ -145,9 +147,18 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun refreshCells() {
+        if (!_running.value || !_settings.value.cellular || cellJob?.isActive == true) return
+        cellJob = viewModelScope.launch { repo.scanCell() }
+    }
+
     fun resumeScanning() {
         if (!_settings.value.autoScan) configure(_settings.value.copy(autoScan = true))
-        startScanning()
+        if (running.value) {
+            if (_settings.value.bluetooth) repo.startBleScan()
+            cellJob?.cancel()
+            refreshCells()
+        } else startScanning()
     }
 
     fun startScanning() {
@@ -157,7 +168,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         fun granted(permission: String) = ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
         val nearby = android.os.Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_SCAN)
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            !(config.wifi || (config.bluetooth && nearby) || (config.cellular && granted(Manifest.permission.READ_PHONE_STATE)))) return
+            !(config.wifi || (config.bluetooth && nearby) || config.cellular)) return
         _running.value = true
         if (config.wifi) repo.registerWifiReceiver()
         scanJob = viewModelScope.launch {
@@ -165,10 +176,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             while (isActive) {
                 if (config.wifi) repo.startWifiScan()
                 if (config.bluetooth) repo.startBleScan()
-                if (config.cellular) repo.scanCell()
+                if (config.cellular) refreshCells()
                 repeat(period) { tick ->
                     delay(1000)
                     if (config.bluetooth && tick % 2 == 1) repo.checkBluetoothPower()
+                    if (config.cellular && !config.economy && tick == 14) refreshCells()
                     repo.expire()
                 }
             }
@@ -180,6 +192,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun suspendScan() {
+        cellJob?.cancel()
+        cellJob = null
         scanJob?.cancel()
         scanJob = null
         _running.value = false
@@ -197,11 +211,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         fun close(time: Long) = time > 0 && kotlin.math.abs(time - timestamp) <= 5_000L
         val wifi = data.wifi.filter { close(it.lastSeen) }
         val ble = data.ble.filter { close(it.lastSeen) }
-        val cell = data.cell.filter { close(it.lastSeen) }
+        val cell = data.cell.filter { !it.signalOnly && close(it.lastSeen) }
         if (wifi.isEmpty() && ble.isEmpty() && cell.isEmpty()) return null
         return RadioCounts(wifi.size, ble.size, cell.size, data.drones.count { close(it.lastSeen) },
             wifi.maxOfOrNull { it.rssi }, ble.maxOfOrNull { it.rssi },
-            cell.map { it.rsrp }.filter { it in -160..-1 }.maxOrNull())
+            cell.map { it.powerDbm }.filter { it in -160..-1 }.maxOrNull())
     }
 
     fun startWardriving(latitude: Double, longitude: Double, accuracyMeters: Float, timestamp: Long): Boolean {
@@ -442,6 +456,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (!esp32.send(firmwareCommand)) addTerminalLine("ERROR: USB write failed.")
+        else if (firmwareCommand in setOf("scan_start_passive","scan_stop")) esp32.send("status")
     }
 
     private fun printHelp() {

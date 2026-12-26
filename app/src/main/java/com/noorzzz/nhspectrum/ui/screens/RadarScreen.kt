@@ -121,17 +121,16 @@ private val labels = listOf("WI-FI","BLE","CELL","DRONE")
 private fun ScanSnapshot.readings() = buildList {
     wifi.forEach { add(Reading(0, "w"+it.id, it.ssid.ifBlank { "Hidden network" },
         "${it.band} · CH ${it.channel.takeIf { n -> n > 0 } ?: "—"} · ${it.security}", RadioIcon.WIFI, it.rssi, it.lastSeen)) }
-    ble.forEach { add(Reading(1, "b"+it.id, it.name.ifBlank { "Bluetooth LE" },
-        "BLE · ${it.serviceUuids.size} advertised services", bleIcon(it.serviceUuids), it.rssi, it.lastSeen)) }
-    cell.forEach { add(Reading(2, "c"+it.id, it.operator.ifBlank { "Cellular" },
-        "${it.type} · ${if (it.registered) "Serving" else "Neighbor"} · RSRP",
-        RadioIcon.CELL, it.rsrp.takeIf { n -> n in -160..-1 }, it.lastSeen)) }
+    ble.sortedByDescending { it.paired }.forEach { add(Reading(1, "b"+it.id, it.name.ifBlank { "Bluetooth LE" },
+        "${if (it.paired) "Paired BLE" else "BLE"} · ${it.serviceUuids.size} advertised services", bleIcon(it.serviceUuids), it.rssi, it.lastSeen)) }
+    cell.forEach { add(Reading(2, "c"+it.id, it.heading,
+        "${it.role} · ${it.metric}", RadioIcon.CELL, it.powerDbm, it.lastSeen)) }
     drones.forEach { add(Reading(3, "d"+it.id, it.model, "Remote ID hint · unverified BLE subset",
         RadioIcon.DRONE, it.rssi, it.lastSeen)) }
 }
 
 @Composable
-fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
+fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit, spectrum: () -> Unit) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
@@ -142,6 +141,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
     val guide by vm.guidance.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableIntStateOf(-1) }
     var picked by remember { mutableStateOf<String?>(null) }
+    var locating by remember { mutableStateOf<String?>(null) }
     var showDetails by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     val all = remember(snapshot) { snapshot.readings() }
@@ -162,6 +162,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
             if (selected == null) {
                 picked = null
                 showDetails = false
+                locating = null
             }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -189,6 +190,9 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
                     Text(if (running) "Tap an icon for details" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
                 }
                 ScanButton(vm, start)
+            }
+            if (filter == 2) {
+                CellSummary(snapshot.cell, config.cellular, running, cell, enableCell)
             }
             RadarPlot(plotSize, shown, slots, running && android.animation.ValueAnimator.areAnimatorsEnabled(), picked, direction) {
                 picked = if (picked == it) null else it
@@ -224,10 +228,17 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
                 if (showDetails) RadioDetails(snapshot, selected.key) { showDetails = false }
                 val accessory = snapshot.ble.find { it.paired && "b" + it.id == selected.key }
                 if (accessory != null) {
-                    if (config.pairedAudio) AccessoryCue(accessory)
-                    TextButton(onClick = { vm.configure(config.copy(pairedAudio = !config.pairedAudio)) }) {
-                        Text(if (config.pairedAudio) "Mute beeps" else "Enable paired accessory beeps")
+                    Button(onClick = { locating = accessory.id }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Bluetooth, null, Modifier.size(19.dp))
+                        Text("  Locate my accessory")
                     }
+                    if (locating == accessory.id) {
+                        AccessoryLocator(accessory, config.pairedAudio,
+                            toggleAudio = { vm.configure(config.copy(pairedAudio = it)) },
+                            close = { locating = null })
+                    }
+                } else if (selected.group == 1) {
+                    Text("Locate is available for your paired BLE accessories.", color = TextDim, fontSize = 12.sp)
                 }
             }
             if (pages > 1) Row(verticalAlignment = Alignment.CenterVertically) {

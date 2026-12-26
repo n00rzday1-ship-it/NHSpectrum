@@ -54,4 +54,5 @@
     <string name="wifi_spectrum">Espectro Wi-Fi</string>
     <string name="interface_font">TIPOGRAFÍA</string>
     <string name="settings_disclaimer_text">Escanea solo con autorización. La intensidad no determina la ubicación de un dispositivo. Los indicios de Remote ID no están verificados.\n\nEl pin indica una línea recta. El GPS puede fallar. Detente en un lugar seguro antes de tocar la pantalla.\n\nOpenStreetMap recibe la zona del mapa consultada. Protege los informes y las rutas con coordenadas precisas. Instalar firmware puede borrar datos o inutilizar la placa.</string>
+    <string name="locator_note">Selecciona un accesorio BLE vinculado en Radar y toca Locate my accessory. Los pitidos siguen la intensidad de la señal. Usa el volumen multimedia.</string>
 </resources>

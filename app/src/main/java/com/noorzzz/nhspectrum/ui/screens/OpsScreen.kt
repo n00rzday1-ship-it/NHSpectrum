@@ -84,6 +84,7 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
                 Text(if (waiting) "Cancel connection" else "Disconnect")
             }
         }
+        WaterfallPanel(viewModel)
         FieldPanel("${Build.MANUFACTURER} ${Build.MODEL}") {
             Text("Android ${Build.VERSION.RELEASE}  /  NHSpectrum ${BuildConfig.VERSION_NAME}", color = Accent)
             diagnostics.forEach { Text(it, fontSize = 14.sp, color = TextDim) }

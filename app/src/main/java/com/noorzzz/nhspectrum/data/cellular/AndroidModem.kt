@@ -1,0 +1,176 @@
+package com.noorzzz.nhspectrum.data.cellular
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import android.os.SystemClock
+import android.telephony.*
+import com.noorzzz.nhspectrum.data.models.CellSignal
+import com.noorzzz.nhspectrum.data.models.MeasurementTime
+import kotlinx.coroutines.*
+import kotlin.coroutines.resume
+
+/** One bounded foreground refresh. Android owns the radio schedule. */
+@SuppressLint("MissingPermission")
+internal class AndroidModem(private val context: Context) {
+    private data class Radio(val manager: TelephonyManager, val slot: Int?, val name: String)
+    private data class Reply(val cells: List<CellSignal>, val error: String? = null)
+    private val worker = Dispatchers.IO.asExecutor()
+
+    private fun permitted(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    suspend fun refresh(publish: (List<CellSignal>, String) -> Unit) {
+        val base = context.getSystemService(TelephonyManager::class.java)
+        if (base == null || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+            publish(emptyList(), "No cellular modem reported")
+            return
+        }
+        if (!permitted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            publish(emptyList(), "Allow precise location for cell information")
+            return
+        }
+        if (context.getSystemService(LocationManager::class.java)?.isLocationEnabled == false) {
+            publish(emptyList(), "Turn on phone location to receive cell information")
+            return
+        }
+        val phone = permitted(Manifest.permission.READ_PHONE_STATE)
+        val radios = withContext(Dispatchers.IO) {
+            val active = if (!phone) emptyList() else runCatching {
+                context.getSystemService(SubscriptionManager::class.java)?.activeSubscriptionInfoList.orEmpty()
+                    .filter { it.subscriptionId >= 0 }.distinctBy { it.subscriptionId }
+                    .mapNotNull { sim ->
+                        runCatching {
+                            Radio(base.createForSubscriptionId(sim.subscriptionId),
+                                sim.simSlotIndex.takeIf { it >= 0 }?.plus(1),
+                                sim.carrierName?.toString().orEmpty().take(54))
+                        }.getOrNull()
+                    }
+            }.getOrDefault(emptyList())
+            active.ifEmpty { listOf(Radio(base,null,"")) }
+        }
+        val label = when {
+            !phone -> "All radios · allow phone access for SIM labels"
+            radios.none { it.slot != null } -> "All radios · no visible SIM"
+            else -> radios.joinToString("  /  ") { "SIM ${it.slot} ${it.name}".trim() }
+        }
+        // getAllCellInfo is device-wide, including when no SIM list is available.
+        // Do not label cached cells with the default SIM or refresh their timestamps.
+        val cached = withContext(Dispatchers.IO) {
+            val all = runCatching { base.allCellInfo.orEmpty().mapNotNull { convert(it,null) } }.getOrDefault(emptyList())
+            all + radios.flatMap { signalReadings(it) }
+        }
+        publish(ModemPolicy.merge(cached,System.currentTimeMillis()), "$label · requesting update")
+        val replies = coroutineScope {
+            radios.map { radio -> async(Dispatchers.IO) { query(radio) } }.awaitAll()
+        }
+        val updated = replies.flatMap { it.cells }
+        val results = ModemPolicy.merge(cached + updated, System.currentTimeMillis())
+        val status = when {
+            updated.isNotEmpty() -> "Modem updated"
+            results.any { !it.signalOnly } -> "Recent modem cache"
+            results.isNotEmpty() -> "Signal available · cell identity unavailable"
+            else -> "No recent cell data"
+        }
+        val errors = replies.mapNotNull { it.error }.distinct()
+        publish(results, (listOf(label, status) + errors).joinToString("  ·  "))
+    }
+
+    private suspend fun query(radio: Radio): Reply = withTimeoutOrNull(8_000L) {
+        suspendCancellableCoroutine<Reply> { waiter ->
+            val completed = java.util.concurrent.atomic.AtomicBoolean()
+            fun finish(reply: Reply) {
+                if (completed.compareAndSet(false, true) && waiter.isActive) waiter.resume(reply)
+            }
+            val callback = object : TelephonyManager.CellInfoCallback() {
+                override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
+                    finish(Reply(cellInfo.mapNotNull { convert(it,radio) }))
+                }
+                override fun onError(errorCode: Int, detail: Throwable?) {
+                    finish(Reply(emptyList(),"Modem error $errorCode"))
+                }
+            }
+            try {
+                radio.manager.requestCellInfoUpdate(worker,callback)
+            } catch (_: SecurityException) {
+                finish(Reply(emptyList(),"Android denied cell access"))
+            } catch (_: RuntimeException) {
+                finish(Reply(emptyList(),"Refresh unavailable"))
+            }
+        }
+    } ?: Reply(emptyList(),"Modem timeout")
+
+    private fun epoch(elapsed: Long) = MeasurementTime.epoch(elapsed, SystemClock.elapsedRealtime(),
+        System.currentTimeMillis(), 120_000L)
+
+    private fun convert(info: CellInfo, radio: Radio?): CellSignal? = runCatching {
+        @Suppress("DEPRECATION")
+        val stamp = if (Build.VERSION.SDK_INT >= 30) info.timestampMillis else info.timeStamp / 1_000_000L
+        val time = epoch(stamp) ?: return null
+        val registered = info.isRegistered
+        fun row(identity: CellIdentity, tech: String, code: String?, dbm: Int, metric: String, id: Long,
+                area: Int, physical: Int, channel: Int, quality: Int = Int.MIN_VALUE, band: String = ""): CellSignal? {
+            val name = identity.operatorAlphaShort?.toString().orEmpty()
+                .ifBlank { identity.operatorAlphaLong?.toString().orEmpty() }
+                .ifBlank { if (registered) radio?.name.orEmpty() else "" }
+            return ModemPolicy.reading(tech,name,code.orEmpty(),radio?.slot,registered,dbm,metric,
+                time,System.currentTimeMillis(),id,area,physical,channel,quality,band)
+        }
+        when (info) {
+            is CellInfoLte -> with(info.cellIdentity) {
+                val s = info.cellSignalStrength
+                val bands = if (Build.VERSION.SDK_INT >= 30) runCatching {
+                    this.bands.filter { it > 0 }.joinToString { "B$it" }
+                }.getOrDefault("") else ""
+                row(this,"LTE",mccString.orEmpty()+mncString.orEmpty(),s.rsrp,"RSRP",ci.toLong(),tac,pci,earfcn,s.rsrq,bands)
+            }
+            is CellInfoNr -> with(info.cellIdentity as CellIdentityNr) {
+                val s = info.cellSignalStrength as CellSignalStrengthNr
+                val bands = if (Build.VERSION.SDK_INT >= 30) runCatching {
+                    this.bands.filter { it > 0 }.joinToString { "n$it" }
+                }.getOrDefault("") else ""
+                row(this,"NR 5G",mccString.orEmpty()+mncString.orEmpty(),s.ssRsrp,"SS-RSRP",
+                    nci,tac,pci,nrarfcn,s.ssRsrq,bands)
+            }
+            is CellInfoGsm -> with(info.cellIdentity) {
+                row(this,"GSM",mccString.orEmpty()+mncString.orEmpty(),info.cellSignalStrength.dbm,"RSSI",
+                    cid.toLong(),lac,bsic,arfcn)
+            }
+            is CellInfoWcdma -> with(info.cellIdentity) {
+                row(this,"WCDMA",mccString.orEmpty()+mncString.orEmpty(),info.cellSignalStrength.dbm,"RSCP",
+                    cid.toLong(),lac,psc,uarfcn)
+            }
+            is CellInfoTdscdma -> with(info.cellIdentity) {
+                row(this,"TD-SCDMA",mccString.orEmpty()+mncString.orEmpty(),info.cellSignalStrength.dbm,
+                    "RSCP",cid.toLong(),lac,cpid,uarfcn)
+            }
+            else -> null
+        }
+    }.getOrNull()
+
+    // Android 10 does not expose the age of SignalStrength. Omit that fallback
+    // rather than assigning a fresh time to an old reading.
+    private fun signalReadings(radio: Radio): List<CellSignal> {
+        if (Build.VERSION.SDK_INT < 30 || radio.slot == null) return emptyList()
+        return runCatching {
+            val snapshot = radio.manager.signalStrength ?: return emptyList()
+            val time = epoch(snapshot.timestampMillis) ?: return emptyList()
+            val code = radio.manager.networkOperator.orEmpty()
+            snapshot.cellSignalStrengths.mapNotNull { power ->
+                val (tech, metric) = when (power) {
+                    is CellSignalStrengthNr -> "NR 5G" to "SS-RSRP"
+                    is CellSignalStrengthLte -> "LTE" to "RSRP"
+                    is CellSignalStrengthGsm -> "GSM" to "RSSI"
+                    is CellSignalStrengthWcdma -> "WCDMA" to "RSCP"
+                    is CellSignalStrengthTdscdma -> "TD-SCDMA" to "RSCP"
+                    else -> return@mapNotNull null
+                }
+                ModemPolicy.reading(tech,radio.name,code,radio.slot,false,power.dbm,metric,
+                    time,System.currentTimeMillis(),signalOnly = true)
+            }
+        }.getOrDefault(emptyList())
+    }
+}

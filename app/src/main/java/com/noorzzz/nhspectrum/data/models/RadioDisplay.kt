@@ -19,3 +19,20 @@ fun pairedCueInterval(sample: BleSignal?, nowMs: Long): Long? {
         sample.rssi !in -127..-1) return null
     return 270L + (-sample.rssi - 40).coerceIn(0, 55) * 26L
 }
+
+/** Local display history only while the owner has opened the paired accessory dialog. */
+internal data class AccessoryMeter(val id: String, val time: Long, val levels: List<Int>) {
+    val power get() = levels.last()
+    val change get() = power - levels.first()
+
+    companion object {
+        fun update(previous: AccessoryMeter?, sample: BleSignal, now: Long): AccessoryMeter? {
+            if (pairedCueInterval(sample, now) == null) return null
+            val last = previous?.takeIf { it.id == sample.id && MeasurementTime.recent(it.time,now,3000) }
+            if (last != null && last.time >= sample.lastSeen) return last
+            val value = if (last == null) sample.rssi else
+                kotlin.math.round(.55 * last.power + .45 * sample.rssi).toInt()
+            return AccessoryMeter(sample.id, sample.lastSeen, (last?.levels.orEmpty() + value).takeLast(20))
+        }
+    }
+}
