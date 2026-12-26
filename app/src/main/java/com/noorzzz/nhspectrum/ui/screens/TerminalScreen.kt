@@ -46,9 +46,12 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     val progress by viewModel.firmwareProgress.collectAsStateWithLifecycle()
     val stage by viewModel.firmwareStage.collectAsStateWithLifecycle()
     var showManager by remember { mutableStateOf(false) }
-    var selected by remember(profile, connected) { mutableStateOf<Uri?>(null) }
+    val verified by viewModel.rom.collectAsStateWithLifecycle()
+    var manual by remember(connected) { mutableStateOf(false) }
+    var bundled by remember(verified,connected) { mutableStateOf(false) }
+    var selected by remember(verified, connected) { mutableStateOf<Uri?>(null) }
     var selectedLink by remember { mutableLongStateOf(-1L) }
-    var confirming by remember(profile, connected) { mutableStateOf(false) }
+    var confirming by remember(verified, connected) { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (viewModel.linkId == selectedLink) selected = uri
     }
@@ -96,7 +99,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             Text(when {
                 busy -> "Installing · $progress%"
                 ready -> profile?.chip ?: "Protocol v1"
-                connected -> "Awaiting firmware"
+                connected -> if (verified != null) "ROM checked" else "USB open · setup needed"
                 waiting -> "Waiting for permission"
                 else -> inventory.entries.singleOrNull { it.driver != null }?.let { "${it.driver} · chip unconfirmed" } ?: inventory.status
             }, color = if (ready) SuccessColor else TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -178,24 +181,50 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     }
 
     if (showManager) {
-        val allowed = selected != null && profile?.allowsWroomUpdate == true && ready &&
+        val board = verified?.takeIf { connected && it.link == viewModel.linkId }
+        val allowed = (selected != null || bundled) && board != null &&
             connected && selectedLink == viewModel.linkId && !busy
-        AlertDialog(onDismissRequest = { if (!busy) { showManager = false; confirming = false } },
+        AlertDialog(onDismissRequest = { if (!busy) { showManager = false; confirming = false; bundled = false } },
             title = { Text(if (confirming) "Overwrite firmware?" else "Firmware manager") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(profile?.let { "${it.chip} · ${it.firmware}" } ?: "No supported profile reported")
-                    Text(profile?.capacity?.let { "Reported capacity · $it bytes" } ?: "Capacity unavailable")
+                    Text(when {
+                        !connected -> "Connect the board by USB first"
+                        board != null -> "Classic ESP32 · ${board.mib} MiB · ROM checked"
+                        profile != null -> profile?.firmware.orEmpty()
+                        else -> "USB open · first installation available"
+                    })
                     if (busy) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text("$progress% · $stage", color = Accent)
                     } else {
                         Text(stage, fontSize = 13.sp, color = TextDim)
-                        if (profile?.allowsWroomUpdate != true) {
-                            Text("Updates require a recognized WROOM-32 companion reporting 2 or 4 MiB. Manual capacity guesses are disabled.", color = WarningColor)
+                        if (board == null) {
+                            Text("For a classic ESP32 development board with 2 or 4 MiB. Detection restarts the board and reads its chip and flash IDs without erasing firmware.")
+                            if (connected) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Manual BOOT", modifier = Modifier.weight(1f))
+                                    Switch(checked = manual, onCheckedChange = { manual = it })
+                                }
+                                Text(if (manual) "Hold BOOT, tap EN and release BOOT. Then detect. Leave USB connected. Press EN to exit if you cancel."
+                                    else "If automatic reset fails, switch to Manual BOOT.", fontSize = 13.sp)
+                            }
+                            OutlinedButton(enabled = connected && profile?.chip != "ESP32-S3",
+                                onClick = { viewModel.detectBoard(manual) }) { Text("Detect ESP32") }
                         } else {
                             Text("Use a trusted build for this exact board. The app checks layout and written bytes. It cannot authenticate the publisher or back up the board.", fontSize = 14.sp)
+                            if (!confirming && remember(board) { viewModel.hasBundle(board.mib) }) {
+                                Button(onClick = {
+                                    selectedLink = board.link
+                                    selected = null
+                                    bundled = true
+                                    confirming = true
+                                }) { Text("Review built-in HUNTWARE") }
+                            }
+                            if (bundled) Text("Built-in HUNTWARE · ${board.mib} MiB", color = Accent)
+                            if (manual) Text("If the board has restarted, use BOOT + EN again before installing.")
                             if (!confirming) OutlinedButton(onClick = {
+                                bundled = false
                                 selectedLink = viewModel.linkId
                                 selected = null
                                 picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
@@ -211,13 +240,14 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                     if (!confirming) confirming = true
                     else {
                         confirming = false
-                        selected?.let { viewModel.flashEsp32Package(it, selectedLink) }
+                        viewModel.flashEsp32Package(selected, selectedLink, manual)
+                        bundled = false
                         selected = null
                     }
                 }) { Text(if (confirming) "Erase sectors and install" else "Review update") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = {
-                if (confirming) confirming = false else showManager = false
+                if (confirming) { confirming = false; bundled = false } else showManager = false
             }) { Text(if (confirming) "Cancel" else "Close") } })
     }
 }

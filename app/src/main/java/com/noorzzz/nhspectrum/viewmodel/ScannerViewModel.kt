@@ -258,10 +258,34 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         addTerminalLine("> ESP32 USB link closed")
     }
 
-    fun flashEsp32Package(uri: Uri, confirmedLink: Long) {
-        val profile = esp32.profile.value ?: return
-        val selectedFlashSizeBytes = profile.capacity ?: return
-        if (!profile.allowsWroomUpdate || !esp32.isReady.value || confirmedLink != esp32.linkId) return
+    internal val rom = esp32.rom
+
+    fun detectBoard(manual: Boolean) {
+        if (_firmwareBusy.value) return
+        viewModelScope.launch {
+            _firmwareBusy.value = true
+            _firmwareProgress.value = 0
+            _firmwareStage.value = "Reading ESP32 ROM and flash ID…"
+            try {
+                val report = esp32.detectBoard(manual)
+                _firmwareStage.value = "Classic ESP32 · ${report.mib} MiB verified. No flash sectors changed."
+            } catch (e: Exception) {
+                _firmwareStage.value = "Detection failed · ${e.message ?: "Check USB power"}"
+            } finally {
+                addTerminalLine(_firmwareStage.value)
+                _firmwareBusy.value = false
+            }
+        }
+    }
+
+    fun hasBundle(mib: Int) = runCatching {
+        getApplication<Application>().assets.list("").orEmpty().contains("huntware-$mib.zip")
+    }.getOrDefault(false)
+
+    fun flashEsp32Package(uri: Uri?, confirmedLink: Long, manual: Boolean) {
+        val report = rom.value ?: return
+        val selectedFlashSizeBytes = report.capacity
+        if (report.link != confirmedLink || confirmedLink != esp32.linkId) return
         if (_firmwareBusy.value) return
         if (!esp32.isConnected.value) {
             addTerminalLine("FLASH ERROR · Connect the ESP32 USB device first.")
@@ -278,7 +302,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     val resolver = getApplication<Application>().contentResolver
                     val archiveFile = File.createTempFile("huntware-firmware-", ".zip", getApplication<Application>().cacheDir)
                     try {
-                        resolver.openInputStream(uri)?.use { input ->
+                        val source = if (uri == null)
+                            getApplication<Application>().assets.open("huntware-${report.mib}.zip")
+                        else resolver.openInputStream(uri)
+                        source?.use { input ->
                             FileOutputStream(archiveFile).use { output ->
                                 val buffer = ByteArray(16 * 1024)
                                 var total = 0L
@@ -338,10 +365,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                         Esp32Image("firmware.bin", 0x10000, found.getValue("firmware.bin"))
                     )
                 }
-                check(esp32.profile.value == profile && esp32.linkId == confirmedLink) { "USB link changed" }
+                check(esp32.rom.value == report && esp32.linkId == confirmedLink) { "USB link changed" }
                 _firmwareStage.value =
                     "Preparing ROM flash · ${selectedFlashSizeBytes / (1024 * 1024)} MB capacity"
-                esp32.flashFirmware(images, confirmedLink, false, selectedFlashSizeBytes) { stage, progress ->
+                esp32.flashFirmware(images, confirmedLink, manual, selectedFlashSizeBytes) { stage, progress ->
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }
@@ -366,7 +393,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             addTerminalLine("${it.name} · ${it.ids} · ${it.driver ?: "No serial driver"} · ${if (it.granted) "granted" else "permission required"}")
         }
         espProfile.value?.let { addTerminalLine("Protocol v1 · ${it.chip} · ${it.firmware} · ${it.capacity ?: "unknown"} bytes") }
-            ?: addTerminalLine("Chip unconfirmed. Use /connect for a single adapter or select a port in Hardware.")
+            ?: addTerminalLine("Chip unconfirmed. Connect USB, then open Firmware → Detect ESP32.")
     }
 
     fun showHistory(commands: List<String>) {
@@ -431,7 +458,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (!esp32.isReady.value && command != "hello") {
-            addTerminalLine("WAIT: firmware handshake not verified yet. Try status after HUNTWARE LINK READY.")
+            addTerminalLine("USB open · no HUNTWARE reply. For a first install open Firmware → Detect ESP32. Self-test requires HUNTWARE.")
             return
         }
         val firmwareCommand = when (command) {

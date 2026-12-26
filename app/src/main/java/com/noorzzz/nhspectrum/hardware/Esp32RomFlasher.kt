@@ -12,7 +12,7 @@ data class Esp32Image(val name: String, val offset: Int, val bytes: ByteArray)
 /** ESP32 classic ROM UART downloader. */
 class Esp32RomFlasher(
     private val port: UsbSerialPort,
-    private val flashSizeBytes: Int
+    private val manualBoot: Boolean
 ) {
     companion object {
         private const val SLIP_END = 0xC0
@@ -31,7 +31,35 @@ class Esp32RomFlasher(
         private const val MAX_SLIP_PACKET = 64 * 1024
     }
 
+    private var registerValue = 0
+    private val incoming = ByteArray(1024)
+    private var cursor = 0
+    private var available = 0
+
+    fun probe(): Int {
+        if (!manualBoot) enterBootloader()
+        sync()
+        return ClassicProbe.identify(
+            read = { address ->
+                command(0x0a, intLe(address),0,2000)
+                registerValue
+            },
+            attach = { command(CMD_SPI_ATTACH, ByteArray(8),0,5000) },
+            write = { address,value ->
+                command(0x09,intLe(address)+intLe(value)+intLe(-1)+intLe(0),0,2000)
+            }
+        )
+    }
+
+    fun resetBoard() {
+        port.setDTR(false)
+        port.setRTS(true)
+        SystemClock.sleep(100)
+        port.setRTS(false)
+    }
+
     fun flash(
+        expectedId: Int,
         images: List<Esp32Image>,
         eraseEntireFlash: Boolean,
         progress: (String, Int) -> Unit
@@ -39,17 +67,16 @@ class Esp32RomFlasher(
         require(!eraseEntireFlash) {
             "Full-chip erase is disabled in this ROM-only flasher. Standard flashing erases only image sectors."
         }
+        val flashSizeBytes = ClassicProbe.capacity(expectedId)
         require(flashSizeBytes >= 1 * 1024 * 1024 && flashSizeBytes % ERASE_SECTOR == 0) {
             "ESP32 did not report a valid flash size. Reconnect and read device diagnostics before flashing."
         }
-        validateImages(images)
+        validateImages(images, flashSizeBytes)
         val parameters = ClassicRom.spiParameters(flashSizeBytes)
 
-        enterBootloader()
-        sync()
-        command(CMD_SPI_ATTACH, ByteArray(8), 0, 5000)
+        require(probe() == expectedId) { "Flash ID changed. Detect the board again." }
         command(CMD_SPI_SET_PARAMS, parameters, 0, 5000)
-        progress("ESP32 ROM bootloader connected · profile flash ${flashSizeBytes / (1024 * 1024)} MB", 3)
+        progress("ESP32 ROM bootloader connected · verified flash ${flashSizeBytes / (1024 * 1024)} MB", 3)
 
         val ordered = images.sortedBy { it.offset }
         ordered.forEachIndexed { index, image ->
@@ -67,7 +94,7 @@ class Esp32RomFlasher(
         progress("Firmware written and checksum verified", 100)
     }
 
-    private fun validateImages(images: List<Esp32Image>) {
+    private fun validateImages(images: List<Esp32Image>, flashSizeBytes: Int) {
         require(images.size == 3) { "Firmware package must contain exactly three images." }
         val expected = mapOf(
             "bootloader.bin" to 0x1000,
@@ -107,7 +134,6 @@ class Esp32RomFlasher(
             port.setRTS(true)
             SystemClock.sleep(100)
             port.setDTR(true)
-            SystemClock.sleep(50)
             port.setRTS(false)
             SystemClock.sleep(50)
             port.setDTR(false)
@@ -188,20 +214,25 @@ class Esp32RomFlasher(
 
         val declared = (response[2].toInt() and 0xFF) or ((response[3].toInt() and 0xFF) shl 8)
         if (response.size != 8 + declared) throw IOException("Malformed ESP32 response length")
-        return ClassicRom.responseData(response.copyOfRange(8, response.size))
+        val body = ClassicRom.responseData(response.copyOfRange(8, response.size))
+        registerValue = java.nio.ByteBuffer.wrap(response).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(4)
+        return body
     }
 
     private fun readSlipPacket(timeoutMs: Int): ByteArray {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val output = ByteArrayOutputStream()
-        val buffer = ByteArray(1024)
         var started = false
         var escaped = false
         while (SystemClock.elapsedRealtime() < deadline) {
             val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()
-            val count = port.read(buffer, min(remaining, 200))
-            for (i in 0 until count) {
-                val value = buffer[i].toInt() and 0xFF
+            // Preserve subsequent replies when several ROM packets arrive together.
+            if (cursor >= available) {
+                available = port.read(incoming, min(remaining, 200))
+                cursor = 0
+            }
+            while (cursor < available) {
+                val value = incoming[cursor++].toInt() and 0xFF
                 if (value == SLIP_END) {
                     if (started && output.size() > 0) return output.toByteArray()
                     started = true
