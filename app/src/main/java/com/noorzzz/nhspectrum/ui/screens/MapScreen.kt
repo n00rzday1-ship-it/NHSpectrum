@@ -587,7 +587,7 @@ private class DestinationMap(
     private val commit = Runnable {
         val point = pending ?: return@Runnable
         pending = null
-        if (isShown && isAttachedToWindow && hasWindowFocus()) {
+        if (isShown && isAttachedToWindow) {
             place(point)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }

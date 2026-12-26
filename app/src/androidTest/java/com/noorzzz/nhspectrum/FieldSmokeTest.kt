@@ -78,14 +78,19 @@ class FieldSmokeTest {
         ui.onNodeWithText("Scan while the app is open").performScrollTo().assertIsOff().performClick().assertIsOn()
     }
 
-    @Test fun mapPinSurvivesPauseAndNoLocationDoesNotRecord() {
+    @Test fun fontChoiceAndCredits() {
         overview()
         tab("SETTINGS")
         ui.onNodeWithText("Use cached map tiles only").assertDoesNotExist()
-        ui.onNodeWithText("Hack Mono").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Hack Mono").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Hack Mono").assertIsSelected()
         ui.onNodeWithText("NHSpectrum V.0.07").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Created by Noorzzz").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("System").performScrollTo().performClick()
+        ui.onNodeWithText("System").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+    }
+
+    @Test fun mapPinSurvivesPauseAndNoLocationDoesNotRecord() {
+        overview()
         tab("MAP")
         ui.onNodeWithText("Allow location").assertExists()
         ui.onNodeWithContentDescription("Current location").assertIsDisplayed().assertHasClickAction()

@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
@@ -32,7 +31,6 @@ import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +41,7 @@ import com.noorzzz.nhspectrum.ui.theme.*
 
 private data class LanguageOption(val tag: String, val label: String)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: ScannerViewModel) {
     val config by vm.settings.collectAsState()
@@ -120,7 +119,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
         }
 
         SettingsSection(stringResource(R.string.settings_accent)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 accents.forEach { (name, tint) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.clickable {
@@ -138,8 +137,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
         }
 
         SettingsSection(stringResource(R.string.interface_font)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 typefaces.forEach { (name, typeface) ->
                     androidx.compose.material3.FilterChip(selected = typefaceName == name,
                         onClick = {
