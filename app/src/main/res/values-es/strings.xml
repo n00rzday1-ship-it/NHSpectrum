@@ -6,16 +6,10 @@
     <string name="nav_map">MAPA</string>
     <string name="nav_sats">SATÉLITES</string>
     <string name="nav_hardware">EQUIPO</string>
-    <string name="start_scan">Iniciar</string>
     <string name="pause_scan">Pausa</string>
     <string name="scan_sources">Fuentes de escaneo</string>
     <string name="cellular">Red móvil · permiso de teléfono</string>
     <string name="saver">Ahorro · Wi-Fi y módem cada 60 s</string>
-    <string name="display_group">Mapa y pantalla</string>
-    <string name="cached">Solo mapas en caché</string>
-    <string name="samples">Mostrar recuentos de muestras</string>
-    <string name="reduce_motion">Reducir movimiento y refresco del radar</string>
-    <string name="tiles_note">En línea, OpenStreetMap recibe la zona visible. Sin conexión se usa la caché.</string>
     <string name="permissions">Gestionar permisos de Android</string>
     <string name="clear_readings">Pausar y borrar lecturas, historial y consola</string>
     <string name="clear_note">Borra las rutas en Mapa. Los archivos exportados se conservan.</string>
@@ -32,7 +26,6 @@
     <string name="settings_language">IDIOMA</string>
     <string name="settings_app_language">Idioma de la aplicación</string>
     <string name="settings_accent">COLOR DE ACENTO</string>
-    <string name="settings_accent_desc">Elige uno de los seis colores de acento.</string>
     <string name="settings_locator">LOCALIZADOR</string>
     <string name="settings_locator_sound">Aviso sonoro de proximidad</string>
     <string name="settings_privacy">PRIVACIDAD Y SEGURIDAD</string>
@@ -47,17 +40,10 @@
     <string name="settings_language_help">La selección cambia el idioma de la aplicación. Los datos técnicos de radio mantienen su notación estándar.</string>
     <string name="settings_locator_on">ACTIVADO</string>
     <string name="settings_locator_muted">SILENCIADO</string>
-    <string name="settings_locator_help">Controla las señales sonoras de proximidad al localizar una observación seleccionada.</string>
     <string name="settings_privacy_help">Los identificadores inalámbricos y las rutas de ubicación pueden ser datos sensibles. Protege las exportaciones y escanea solo con autorización.</string>
     <string name="settings_application">Aplicación</string>
     <string name="settings_about_text">Desarrollado por Noorzzz. NHSpectrum es una herramienta móvil de observación de RF y wardriving. Las funciones dependen del dispositivo Android, los permisos y el hardware conectado.</string>
-    <string name="settings_footer">NHSpectrum · Análisis inalámbrico responsable</string>
     <string name="settings_view">VER</string>
-    <string name="settings_disclaimer_text">NHSpectrum está destinado únicamente al inventario legal de redes, la observación de RF, el diagnóstico y el trabajo de seguridad autorizado. Analiza solo redes y dispositivos propios o para los que tengas permiso. No utilices la aplicación para interrumpir comunicaciones, interceptar contenido privado, acceder a redes sin autorización ni rastrear personas o dispositivos sin una base legal y el consentimiento adecuado.
-
-Los identificadores inalámbricos y los registros de ubicación pueden ser datos personales sensibles. Guarda y comparte las exportaciones con cuidado.
-
-La detección es de mejor esfuerzo: los permisos de Android, el hardware, el firmware, las condiciones de radiofrecuencia y las restricciones del fabricante afectan a lo que se puede observar. La ausencia de campos no demuestra que un dispositivo o señal no exista. Las estimaciones GPS y de intensidad de señal no son necesariamente exactas.</string>
     <string name="allow_scan">Dar acceso</string>
     <string name="resume_scan">Reanudar</string>
     <string name="auto_scan">Escanear con la aplicación abierta</string>
@@ -66,4 +52,6 @@ La detección es de mejor esfuerzo: los permisos de Android, el hardware, el fir
     <string name="paired_audio">Pitido para el accesorio BLE vinculado seleccionado</string>
     <string name="sources_note">Al volver, el escaneo continúa salvo si lo pausas. Al salir se detiene la grabación de la ruta.</string>
     <string name="wifi_spectrum">Espectro Wi-Fi</string>
+    <string name="interface_font">TIPOGRAFÍA</string>
+    <string name="settings_disclaimer_text">Escanea solo con autorización. La intensidad no determina la ubicación de un dispositivo. Los indicios de Remote ID no están verificados.\n\nEl pin indica una línea recta. El GPS puede fallar. Detente en un lugar seguro antes de tocar la pantalla.\n\nOpenStreetMap recibe la zona del mapa consultada. Protege los informes y las rutas con coordenadas precisas. Instalar firmware puede borrar datos o inutilizar la placa.</string>
 </resources>

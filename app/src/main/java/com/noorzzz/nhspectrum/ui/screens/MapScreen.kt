@@ -9,10 +9,6 @@ import android.graphics.Paint
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
@@ -38,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,15 +49,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.MapTileProviderBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import com.noorzzz.nhspectrum.data.wardrive.WardriveFix
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.events.MapEventsReceiver
 import com.noorzzz.nhspectrum.data.models.Waypoint
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -72,7 +67,6 @@ private const val MAP_TAG = "NHSpectrum.Map"
 fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Unit) {
     val context = LocalContext.current
     val wardrive by viewModel.wardriveState.collectAsState()
-    val config by viewModel.settings.collectAsState()
     val storageError by viewModel.storageError.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
     var permissionRefresh by remember { mutableIntStateOf(0) }
@@ -82,7 +76,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     val scope = rememberCoroutineScope()
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
-    var tileHandler by remember { mutableStateOf<Handler?>(null) }
     var routeLine by remember { mutableStateOf<Polyline?>(null) }
     var lastRenderedRouteTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
     var userMarker by remember { mutableStateOf<Marker?>(null) }
@@ -104,9 +97,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     var cameraCentered by remember { mutableStateOf(false) }
     var followLocation by remember { mutableStateOf(true) }
     var gpsStatus by remember { mutableStateOf("WAITING FOR GPS") }
-    var tileSuccess by remember { mutableIntStateOf(0) }
-    var mapStatus by remember { mutableStateOf("STARTING MAP ENGINE") }
-    var mapError by remember { mutableStateOf<String?>(null) }
 
     fun export(uri: android.net.Uri?, geo: Boolean) {
         if (uri != null) {
@@ -274,29 +264,12 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         runCatching { view?.onResume() }
             .onFailure { Log.e(MAP_TAG, "MapView resume failed", it) }
         onDispose {
-            tileHandler?.let { handler ->
-                handler.removeCallbacksAndMessages(null)
-                runCatching { view?.tileProvider?.getTileRequestCompleteHandlers()?.remove(handler) }
-            }
             runCatching { view?.onPause() }
             if (mapView === view) {
                 mapView = null
-                tileHandler = null
                 routeLine = null
                 userMarker = null
                 observationMarkers.clear()
-            }
-        }
-    }
-
-    LaunchedEffect(mapView) {
-        val map = mapView ?: return@LaunchedEffect
-        delay(9000L)
-        if (mapView === map && tileSuccess == 0 && mapError == null) {
-            mapStatus = if (hasValidatedInternet(context)) {
-                "NO MAP TILES · PROVIDER/REQUEST FAILED"
-            } else {
-                "NO MAP TILES · CHECK INTERNET"
             }
         }
     }
@@ -361,7 +334,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
             }
             marker.position = point
             marker.snippet = "Live GPS · accuracy ±${accuracy.toInt()} m"
-            if (!cameraCentered) {
+            if (!cameraCentered && followLocation) {
                 map.controller.setZoom(17.0)
                 map.controller.setCenter(point)
                 cameraCentered = true
@@ -383,10 +356,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         syncRouteOverlay(map, wardrive.fixes)
     }
 
-    LaunchedEffect(mapView, wardrive.fixes, config.showDensity, visible) {
+    LaunchedEffect(mapView, wardrive.fixes, visible) {
         val map = mapView ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
-        val window = if (config.showDensity) wardrive.fixes.takeLast(80) else emptyList()
+        val window = wardrive.fixes.takeLast(80)
         val retained = window.mapTo(mutableSetOf()) { it.timestamp }
         (observationMarkers.keys - retained).forEach { stamp ->
             observationMarkers.remove(stamp)?.let { map.overlays.remove(it) }
@@ -418,7 +391,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     // INVISIBLE prevents drawing/touch interception on other tabs without collapsing it.
     Box(Modifier.fillMaxSize().background(Color(0xFF061014))) {
         AndroidView<View>(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("survey-map"),
             factory = { ctx ->
                 try {
                     val configuration = Configuration.getInstance()
@@ -428,9 +401,13 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     configuration.osmdroidBasePath = root
                     configuration.osmdroidTileCache = java.io.File(root, "tiles").apply { mkdirs() }
 
-                    val map = MapView(ctx).apply {
+                    val map = DestinationMap(ctx, pauseFollow = { followLocation = false },
+                        place = { point ->
+                            followLocation = false
+                            viewModel.pin(point)
+                        }).apply {
                         setTileSource(TileSourceFactory.MAPNIK)
-                        tileProvider.setUseDataConnection(visible && !config.offlineMap)
+                        tileProvider.setUseDataConnection(visible)
                         visibility = if (visible) View.VISIBLE else View.INVISIBLE
                         setMultiTouchControls(true)
                         setMinZoomLevel(3.0)
@@ -444,46 +421,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         followLocation = true
                         userMarker = null
 
-                        // A deliberate map drag pauses follow mode. The target button
-                        // below re-enables it and returns to street-level GPS zoom.
-                        val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-                        var gestureStartX = 0f
-                        var gestureStartY = 0f
-                        var followPausedForGesture = false
-                        setOnTouchListener { _, event ->
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    gestureStartX = event.x
-                                    gestureStartY = event.y
-                                    followPausedForGesture = false
-                                }
-                                // Pinch-to-zoom must not pause GPS following.
-                                MotionEvent.ACTION_POINTER_DOWN -> Unit
-                                MotionEvent.ACTION_MOVE -> {
-                                    val dx = event.x - gestureStartX
-                                    val dy = event.y - gestureStartY
-                                    if (event.pointerCount == 1 && !followPausedForGesture &&
-                                        dx * dx + dy * dy > touchSlop * touchSlop
-                                    ) {
-                                        followLocation = false
-                                        followPausedForGesture = true
-                                    }
-                                }
-                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                    followPausedForGesture = false
-                                }
-                            }
-                            false
-                        }
-
-                        overlays.add(MapEventsOverlay(object : MapEventsReceiver {
-                            override fun singleTapConfirmedHelper(p: GeoPoint) = false
-                            override fun longPressHelper(p: GeoPoint): Boolean {
-                                if (p.latitude !in -90.0..90.0 || p.longitude !in -180.0..180.0) return false
-                                viewModel.pin(Waypoint(p.latitude, p.longitude))
-                                return true
-                            }
-                        }))
                         val line = Polyline().apply {
                             outlinePaint.color = AndroidColor.parseColor("#FFFF3158")
                             outlinePaint.strokeWidth = 9f
@@ -494,30 +431,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         overlays.add(line)
                         routeLine = line
 
-                        // Count actual tile callbacks so the HUD can distinguish
-                        // an empty map from a failed network tile request.
-                        val handler = Handler(Looper.getMainLooper()) { message ->
-                            when (message.what) {
-                                MapTileProviderBase.MAPTILE_SUCCESS_ID -> {
-                                    tileSuccess = 1
-                                    mapStatus = "OpenStreetMap · tiles ready"
-                                }
-                                MapTileProviderBase.MAPTILE_FAIL_ID -> {
-                                    if (tileSuccess == 0) mapStatus = "Tile request failed"
-                                }
-                            }
-                            // MapView already schedules a redraw for tile completions.
-                            true
-                        }
-                        tileProvider.getTileRequestCompleteHandlers().add(handler)
-                        tileHandler = handler
                         mapView = this
-                        mapStatus = "OPENSTREETMAP · REQUESTING TILES"
                     }
                     map
                 } catch (error: Exception) {
-                    mapError = "${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
-                    mapStatus = "MAP INITIALIZATION FAILED"
                     Log.e(MAP_TAG, "MapView initialization failed", error)
                     FrameLayout(ctx).apply {
                         setBackgroundColor(AndroidColor.rgb(6, 16, 20))
@@ -534,13 +451,16 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 val map = view as? MapView
                 if (map != null) {
                     map.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                    map.tileProvider.setUseDataConnection(visible && !config.offlineMap)
+                    map.tileProvider.setUseDataConnection(visible)
                 }
             }
         )
         if (visible) {
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MapHud(gpsStatus, hasFix && accuracy <= 25f)
+                destination?.let { pin ->
+                    MapHud("Pin  %.5f, %.5f".format(pin.latitude,pin.longitude), true)
+                }
                 if (hasFix) {
                     MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
                     MapHud("${speed ?: "Speed —"} · ${if (followLocation) "Following" else "Follow paused"}")
@@ -549,7 +469,6 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     Button(onClick = { requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
                         Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Allow location") }
                 }
-                MapHud(if (config.offlineMap) "Offline · cached tiles only" else mapError ?: mapStatus)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 FloatingActionButton(
@@ -578,45 +497,51 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     }
                 ) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.current_location)) }
                 Column(Modifier.fillMaxWidth().background(
-                Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-            ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
-                if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
-                Text(if (destination == null) "Long-press to set a destination · © OpenStreetMap contributors"
-                    else "Dashed red · direct to pin · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
-                    fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
-                val sample = wardrive.fixes.lastOrNull()?.counts
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (!running) "Survey paused · GPS only" else if (sample == null) "Scanning · waiting for a fresh route sample"
-                        else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
-                        fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
-                    ScanButton(viewModel, startScan)
+                    Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
+                        color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
+                    if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
+                    Text(if (destination == null) "Hold map to pin a destination · © OpenStreetMap contributors"
+                        else "Destination pinned · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
+                        fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
+                    val sample = wardrive.fixes.lastOrNull()?.counts
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording && sample == null) "Scan active" else if (sample == null) "Waiting for a fresh route sample"
+                            else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
+                            fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
+                        ScanButton(viewModel, startScan)
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
+                            enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
+                        TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
+                            enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
+                        if (destination != null) TextButton(onClick = { viewModel.pin(null) }) { Text("Unpin") }
+                        else TextButton(onClick = {
+                            mapView?.mapCenter?.let { point ->
+                                followLocation = false
+                                viewModel.pin(Waypoint(point.latitude, point.longitude))
+                            }
+                        }, enabled = mapView != null) { Text("Pin center") }
+                        TextButton(onClick = { confirmClear = true },
+                            enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
+                    }
+                    val saved = wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData
+                    Button(onClick = {
+                        if (wardrive.isRecording) viewModel.stopWardriving()
+                        else if (!viewModel.startWardriving(latitude, longitude, accuracy, lastFixTimestampMillis))
+                            Toast.makeText(context, "Wait for a fresh GPS fix", Toast.LENGTH_SHORT).show()
+                    }, enabled = wardrive.isRecording || (!saved && hasFix && accuracy <= 25f),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(when {
+                            wardrive.isRecording -> "Stop recording"
+                            saved -> "Clear saved route to record again"
+                            else -> "Start wardriving"
+                        })
+                    }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
-                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
-                    TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
-                        enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
-                    if (destination != null) TextButton(onClick = { viewModel.pin(null) }) { Text("Unpin") }
-                    TextButton(onClick = { confirmClear = true },
-                        enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
-                }
-                val saved = wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData
-                Button(onClick = {
-                    if (wardrive.isRecording) viewModel.stopWardriving()
-                    else if (!viewModel.startWardriving(latitude, longitude, accuracy, lastFixTimestampMillis))
-                        Toast.makeText(context, "Wait for a fresh GPS fix", Toast.LENGTH_SHORT).show()
-                }, enabled = wardrive.isRecording || (!saved && hasFix && accuracy <= 25f),
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(when {
-                        wardrive.isRecording -> "Stop recording"
-                        saved -> "Clear saved route to record again"
-                        else -> "Start wardriving"
-                    })
-                }
-            }
             }
             if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
                 title = { Text("Delete saved session?") },
@@ -635,14 +560,6 @@ private fun formatElapsed(totalSeconds: Long): String {
     else "%02d:%02d".format(minutes, seconds)
 }
 
-private fun hasValidatedInternet(context: Context): Boolean {
-    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val network = manager.activeNetwork ?: return false
-    val capabilities = manager.getNetworkCapabilities(network) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-}
-
 @Composable
 private fun MapHud(text: String, highlight: Boolean = false) {
     Text(
@@ -651,4 +568,73 @@ private fun MapHud(text: String, highlight: Boolean = false) {
             .border(1.dp, if (highlight) Accent else Border, RoundedCornerShape(7.dp))
             .padding(horizontal = 9.dp, vertical = 6.dp)
     )
+}
+
+// Observe the raw contact before osmdroid dispatches it to markers or paths.
+// A held pixel uses the map projection at touch-down even if GPS updates arrive.
+private class DestinationMap(
+    context: Context,
+    val pauseFollow: () -> Unit,
+    val place: (Waypoint) -> Unit
+) : MapView(context) {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val holdMs = ViewConfiguration.getLongPressTimeout().toLong()
+    private var startX = 0f
+    private var startY = 0f
+    private var pending: Waypoint? = null
+    private var dragging = false
+    private var single = false
+    private val commit = Runnable {
+        val point = pending ?: return@Runnable
+        pending = null
+        if (isShown && isAttachedToWindow && hasWindowFocus()) {
+            place(point)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    private fun cancelHold() {
+        removeCallbacks(commit)
+        pending = null
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelHold()
+                single = true
+                dragging = false
+                startX = event.x
+                startY = event.y
+                val point = projection.fromPixels(startX.toInt(), startY.toInt())
+                if (point.latitude in -90.0..90.0 && point.longitude in -180.0..180.0) {
+                    pending = Waypoint(point.latitude,point.longitude)
+                    postDelayed(commit,holdMs)
+                }
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                val dx = event.x - startX
+                val dy = event.y - startY
+                if (single && !dragging && dx*dx + dy*dy > slop*slop) {
+                    dragging = true
+                    cancelHold()
+                    pauseFollow()
+                }
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (single && event.eventTime - event.downTime >= holdMs) commit.run()
+                    cancelHold()
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                single = false
+                cancelHold()
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelHold()
+        super.onDetachedFromWindow()
+    }
 }

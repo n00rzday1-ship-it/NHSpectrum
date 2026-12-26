@@ -1,6 +1,9 @@
 package com.noorzzz.nhspectrum.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.remember
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,6 +17,25 @@ var Accent by mutableStateOf(Color(0xFF20D6B2))
 
 fun setAccentColor(color: Color) {
     Accent = color
+}
+
+val accents = linkedMapOf(
+    "Teal" to Color(0xFF20D6B2),
+    "Ice" to Color(0xFF6FCFFF),
+    "Ruby" to Color(0xFFFF6073),
+    "Mint" to Color(0xFF70EC97)
+)
+
+val typefaces = linkedMapOf(
+    "System" to FontFamily.SansSerif,
+    "Hack Mono" to FontFamily.Monospace,
+    "Serif" to FontFamily.Serif
+)
+var typefaceName by mutableStateOf("System")
+    private set
+
+fun selectFont(name: String?) {
+    typefaceName = name?.takeIf { it in typefaces } ?: "System"
 }
 
 val AccentGlow = Color(0x5520D6B2)
@@ -53,5 +75,27 @@ fun NHSpectrumTheme(
         outline = Border,
         error = ThreatColor
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    val typography = remember(typefaceName) {
+        val family = typefaces.getValue(typefaceName)
+        with(Typography()) {
+            copy(
+                bodySmall = bodySmall.copy(fontFamily = family),
+                bodyMedium = bodyMedium.copy(fontFamily = family),
+                bodyLarge = bodyLarge.copy(fontFamily = family),
+                labelSmall = labelSmall.copy(fontFamily = family),
+                labelMedium = labelMedium.copy(fontFamily = family),
+                labelLarge = labelLarge.copy(fontFamily = family),
+                titleSmall = titleSmall.copy(fontFamily = family),
+                titleMedium = titleMedium.copy(fontFamily = family),
+                titleLarge = titleLarge.copy(fontFamily = family),
+                headlineSmall = headlineSmall.copy(fontFamily = family),
+                headlineMedium = headlineMedium.copy(fontFamily = family),
+                headlineLarge = headlineLarge.copy(fontFamily = family),
+                displaySmall = displaySmall.copy(fontFamily = family),
+                displayMedium = displayMedium.copy(fontFamily = family),
+                displayLarge = displayLarge.copy(fontFamily = family)
+            )
+        }
+    }
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
 }

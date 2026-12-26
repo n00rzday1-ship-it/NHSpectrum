@@ -6,16 +6,10 @@
     <string name="nav_map">الخريطة</string>
     <string name="nav_sats">الأقمار</string>
     <string name="nav_hardware">الأجهزة</string>
-    <string name="start_scan">بدء المسح</string>
     <string name="pause_scan">إيقاف</string>
     <string name="scan_sources">مصادر المسح</string>
     <string name="cellular">الشبكة الخلوية · إذن الهاتف</string>
     <string name="saver">توفير البطارية · كل 60 ثانية للواي فاي والمودم</string>
-    <string name="display_group">الخريطة والعرض</string>
-    <string name="cached">استخدام الخرائط المخزنة فقط</string>
-    <string name="samples">عرض عدد العينات</string>
-    <string name="reduce_motion">تقليل الحركة وتحديث الرادار</string>
-    <string name="tiles_note">ترسل المنطقة المعروضة إلى OpenStreetMap عند الاتصال. تستخدم الخرائط المخزنة دون اتصال.</string>
     <string name="permissions">إدارة أذونات Android</string>
     <string name="clear_readings">إيقاف ومسح القراءات والسجل ووحدة التحكم</string>
     <string name="clear_note">احذف المسارات من الخريطة. تبقى الملفات المصدرة.</string>
@@ -32,7 +26,6 @@
     <string name="settings_language">اللغة</string>
     <string name="settings_app_language">لغة التطبيق</string>
     <string name="settings_accent">لون التمييز</string>
-    <string name="settings_accent_desc">اختر لوناً من ستة ألوان للواجهة.</string>
     <string name="settings_locator">محدد الموقع</string>
     <string name="settings_locator_sound">تنبيه صوتي للقرب</string>
     <string name="settings_privacy">الخصوصية والأمان</string>
@@ -47,17 +40,10 @@
     <string name="settings_language_help">يغيّر اختيار اللغة لغة التطبيق. تبقى بيانات الراديو التقنية بالتنسيق التقني القياسي.</string>
     <string name="settings_locator_on">تشغيل</string>
     <string name="settings_locator_muted">كتم</string>
-    <string name="settings_locator_help">يتحكم في التنبيهات الصوتية للقرب عند تحديد ملاحظة للعثور عليها.</string>
     <string name="settings_privacy_help">قد تكون معرفات الشبكات اللاسلكية ومسارات الموقع بيانات حساسة. احفظ الملفات المصدرة بأمان وافحص فقط ضمن صلاحية.</string>
     <string name="settings_application">التطبيق</string>
     <string name="settings_about_text">طُوّر بواسطة Noorzzz. NHSpectrum مجموعة أدوات محمولة لمراقبة RF والقيادة الميدانية. تعتمد الميزات المتاحة على جهاز Android والأذونات والأجهزة المتصلة.</string>
-    <string name="settings_footer">NHSpectrum · تحليل لاسلكي ميداني مسؤول</string>
     <string name="settings_view">عرض</string>
-    <string name="settings_disclaimer_text">يُقصد بـ NHSpectrum جرد الشبكات القانوني ومراقبة RF والتشخيص وأعمال الأمن المصرح بها فقط. افحص الشبكات والأجهزة التي تملكها أو لديك إذن بتقييمها فقط. لا تستخدم التطبيق لتعطيل الاتصالات أو اعتراض المحتوى الخاص أو الوصول إلى شبكات دون تصريح أو تتبع الأشخاص أو الأجهزة دون أساس قانوني وموافقة مناسبة.
-
-قد تكون معرفات الشبكات اللاسلكية ومسارات الموقع بيانات شخصية حساسة. خزّن الملفات المصدرة وشاركها بحذر.
-
-الكشف يعتمد على أفضل جهد: تؤثر أذونات Android والأجهزة والبرامج الثابتة وظروف RF وقيود الشركات المصنعة فيما يمكن رصده. غياب الحقول لا يثبت غياب الجهاز أو الإشارة. لا يُضمن أن تكون تقديرات GPS وقوة الإشارة دقيقة تماماً.</string>
     <string name="allow_scan">السماح بالوصول</string>
     <string name="resume_scan">متابعة</string>
     <string name="auto_scan">المسح عند فتح التطبيق</string>
@@ -66,4 +52,6 @@
     <string name="paired_audio">صفير عند اختيار جهاز BLE مقترن</string>
     <string name="sources_note">يستأنف المسح عند العودة ما لم توقفه مؤقتًا. يتوقف تسجيل المسار عند مغادرة التطبيق.</string>
     <string name="wifi_spectrum">طيف واي فاي</string>
+    <string name="interface_font">خط الواجهة</string>
+    <string name="settings_disclaimer_text">افحص بإذن فقط. قوة الإشارة لا تحدد موقع الجهاز. مؤشرات Remote ID غير مؤكدة.\n\nيمثل الخط مسافة مستقيمة وقد يخطئ GPS. توقف بأمان قبل لمس الشاشة.\n\nيستقبل OpenStreetMap المنطقة المعروضة. احم ملفات المسار ذات الإحداثيات الدقيقة والتقارير. تثبيت البرامج الثابتة قد يمسح البيانات أو يعطل اللوحة.</string>
 </resources>

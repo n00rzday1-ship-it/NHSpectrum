@@ -21,8 +21,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
-import androidx.compose.ui.graphics.Color
 import com.noorzzz.nhspectrum.ui.theme.setAccentColor
+import com.noorzzz.nhspectrum.ui.theme.accents
+import com.noorzzz.nhspectrum.ui.theme.selectFont
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -144,15 +145,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadUserPreferences() {
         val prefs = getSharedPreferences("nhspectrum_prefs", MODE_PRIVATE)
-        val accent = when (prefs.getString("accent_name", "Teal")) {
-            "Cyber Blue" -> Color(0xFF35A7FF)
-            "Violet" -> Color(0xFFB28BFF)
-            "Amber" -> Color(0xFFFFB454)
-            "Crimson" -> Color(0xFFFF667A)
-            "Lime" -> Color(0xFF9BD95A)
-            else -> Color(0xFF20D6B2)
-        }
-        setAccentColor(accent)
+        val chosen = prefs.getString("accent_name", "Teal") ?: "Teal"
+        setAccentColor(accents[chosen] ?: accents.getValue("Teal"))
+        selectFont(prefs.getString("font_name", "System"))
         val language = prefs.getString("language", "en") ?: "en"
         val requested = LocaleListCompat.forLanguageTags(language)
         if (AppCompatDelegate.getApplicationLocales().toLanguageTags() != requested.toLanguageTags()) {

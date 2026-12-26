@@ -6,16 +6,10 @@
     <string name="nav_map">MAPA</string>
     <string name="nav_sats">SATÉLITES</string>
     <string name="nav_hardware">HARDWARE</string>
-    <string name="start_scan">Iniciar</string>
     <string name="pause_scan">Pausar</string>
     <string name="scan_sources">Fontes de leitura</string>
     <string name="cellular">Rede móvel · permissão de telefone</string>
     <string name="saver">Economia · Wi-Fi e modem a cada 60 s</string>
-    <string name="display_group">Mapa e tela</string>
-    <string name="cached">Usar apenas mapas em cache</string>
-    <string name="samples">Mostrar contagens de amostras</string>
-    <string name="reduce_motion">Reduzir movimento e atualização do radar</string>
-    <string name="tiles_note">Online, o OpenStreetMap recebe a área visível. Offline, usa o cache.</string>
     <string name="permissions">Gerenciar permissões do Android</string>
     <string name="clear_readings">Pausar e limpar leituras, histórico e console</string>
     <string name="clear_note">Apague trajetos no mapa. Arquivos exportados são mantidos.</string>
@@ -32,7 +26,6 @@
     <string name="settings_language">IDIOMA</string>
     <string name="settings_app_language">Idioma da aplicação</string>
     <string name="settings_accent">COR DE DESTAQUE</string>
-    <string name="settings_accent_desc">Escolha uma das seis cores de destaque.</string>
     <string name="settings_locator">LOCALIZADOR</string>
     <string name="settings_locator_sound">Alerta sonoro de proximidade</string>
     <string name="settings_privacy">PRIVACIDADE E SEGURANÇA</string>
@@ -47,17 +40,10 @@
     <string name="settings_language_help">A seleção altera o idioma da aplicação. Os dados técnicos de rádio mantêm a notação técnica padrão.</string>
     <string name="settings_locator_on">LIGADO</string>
     <string name="settings_locator_muted">SEM SOM</string>
-    <string name="settings_locator_help">Controla os avisos sonoros de proximidade ao localizar uma observação selecionada.</string>
     <string name="settings_privacy_help">Identificadores sem fios e percursos de localização podem ser dados sensíveis. Proteja as exportações e faça scans apenas com autorização.</string>
     <string name="settings_application">Aplicação</string>
     <string name="settings_about_text">Desenvolvido por Noorzzz. NHSpectrum é um conjunto móvel de ferramentas para observação RF e wardriving. As funções dependem do dispositivo Android, permissões e hardware ligado.</string>
-    <string name="settings_footer">NHSpectrum · Análise de campo sem fios responsável</string>
     <string name="settings_view">VER</string>
-    <string name="settings_disclaimer_text">NHSpectrum destina-se apenas a inventário legal de redes, observação RF, diagnóstico e trabalho de segurança autorizado. Faça scan apenas a redes e dispositivos que possui ou para os quais tem autorização. Não utilize a aplicação para interromper comunicações, intercetar conteúdo privado, aceder a redes sem autorização ou localizar pessoas ou dispositivos sem fundamento legal e consentimento adequado.
-
-Identificadores sem fios e históricos de localização podem ser dados pessoais sensíveis. Armazene e partilhe exportações com cuidado.
-
-A deteção é feita com o melhor esforço: permissões Android, hardware, firmware, condições RF e restrições do fabricante afetam o que pode ser observado. Campos em falta não provam que um dispositivo ou sinal esteja ausente. As estimativas GPS e de intensidade de sinal não são garantidamente exatas.</string>
     <string name="allow_scan">Permitir acesso</string>
     <string name="resume_scan">Retomar</string>
     <string name="auto_scan">Pesquisar com o app aberto</string>
@@ -66,4 +52,6 @@ A deteção é feita com o melhor esforço: permissões Android, hardware, firmw
     <string name="paired_audio">Bipe para o acessório BLE pareado selecionado</string>
     <string name="sources_note">Ao voltar, a pesquisa continua se você não a pausou. Sair do app encerra a gravação da rota.</string>
     <string name="wifi_spectrum">Espectro Wi-Fi</string>
+    <string name="interface_font">FONTE</string>
+    <string name="settings_disclaimer_text">Faça a varredura somente com autorização. O sinal não determina a posição de um aparelho. Indícios de Remote ID não são verificados.\n\nA linha é direta e o GPS pode falhar. Pare em segurança antes de usar a tela.\n\nO OpenStreetMap recebe a área consultada. Proteja diagnósticos e rotas com coordenadas precisas. Instalar firmware pode apagar dados ou inutilizar a placa.</string>
 </resources>

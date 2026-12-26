@@ -13,6 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.delay
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +50,8 @@ private data class LiveSatellite(
     val azimuth: Float,
     val usedInFix: Boolean,
     val carrierFrequencyHz: Float?,
-    val basebandCn0: Float?
+    val basebandCn0: Float?,
+    val frequencies: List<Float> = emptyList()
 )
 
 @Composable
@@ -85,7 +90,7 @@ fun SatsScreen() {
         val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         var callback: GnssStatus.Callback? = null
         val locationListener = LocationListener { location ->
-            if (!location.latitude.isFinite() || !location.longitude.isFinite()) return@LocationListener
+            if (location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0) return@LocationListener
             val time = location.elapsedRealtimeNanos / 1000000L
             if (time <= lastLocationMs || SystemClock.elapsedRealtime() - time !in 0L..9999L) return@LocationListener
             lastLocationMs = time
@@ -149,7 +154,10 @@ fun SatsScreen() {
                                 // (for example, separate signal-frequency entries). Collapse duplicates
                                 // before LazyColumn: duplicate stable keys can crash Compose.
                                 .groupBy { "${it.constellation}-${it.id}" }
-                                .mapNotNull { (_, sameSatellite) -> sameSatellite.maxWithOrNull(compareBy<LiveSatellite> { it.usedInFix }.thenBy { it.cn0 }) }
+                                .map { (_, sameSatellite) ->
+                                    sameSatellite.maxWith(compareBy<LiveSatellite> { it.usedInFix }.thenBy { it.cn0 })
+                                        .copy(frequencies = sameSatellite.mapNotNull { it.carrierFrequencyHz }.distinct().sorted())
+                                }
                                 .sortedWith(compareByDescending<LiveSatellite> { it.usedInFix }.thenByDescending { it.cn0 })
                             lastSatelliteMs = now
                             if (rows != satellites) satellites = rows
@@ -193,6 +201,7 @@ fun SatsScreen() {
         }
     }
 
+    val currentSky by rememberUpdatedState(satellites)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 20.dp),
@@ -212,18 +221,24 @@ fun SatsScreen() {
                 receiverAccuracy?.let { Text("Position accuracy · ±${it.toInt()} m", color = TextDim, fontSize = 13.sp) }
                 Text("N ↑   ·   East →   ·   Zenith at center", color = TextDim, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
-                Canvas(Modifier.size(240.dp)) {
+                Canvas(Modifier.size(240.dp).pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        val radius = minOf(size.width,size.height)/2f - 10.dp.toPx()
+                        val middle = Offset(size.width/2f,size.height/2f)
+                        val nearest = currentSky.minByOrNull { (it.skyPoint(middle,radius)-tap).getDistance() }
+                        selectedSatellite = nearest?.takeIf { (it.skyPoint(middle,radius)-tap).getDistance() <= 18.dp.toPx() }
+                    }
+                }) {
                     val cx = size.width / 2f
                     val cy = size.height / 2f
-                    val r = size.minDimension / 2f - 12f
+                    val r = size.minDimension / 2f - 10.dp.toPx()
                     for (i in 1..3) drawCircle(SatColor.copy(alpha = 0.18f), r * i / 3f, style = Stroke(1f))
                     drawLine(SatColor.copy(alpha = 0.18f), Offset(cx-r,cy), Offset(cx+r,cy), 1f)
                     drawLine(SatColor.copy(alpha = 0.18f), Offset(cx,cy-r), Offset(cx,cy+r), 1f)
                     satellites.forEach { sat ->
-                        val distance = r * (1f - sat.elevation.coerceIn(0f,90f) / 90f)
-                        val angle = Math.toRadians((sat.azimuth - 90f).toDouble())
-                        val point = Offset(cx + cos(angle).toFloat() * distance, cy + sin(angle).toFloat() * distance)
+                        val point = sat.skyPoint(center, r)
                         val color = if (sat.usedInFix) SuccessColor else if (sat.cn0 >= 25f) SatColor else WarningColor
+                        if (sat.usedInFix) drawCircle(color.copy(alpha = .6f), 7.dp.toPx(), point, style = Stroke(1.dp.toPx()))
                         drawCircle(color, if (sat.usedInFix) 4.dp.toPx() else 3.dp.toPx(), point)
                     }
                 }
@@ -232,7 +247,14 @@ fun SatsScreen() {
                     Text("IN VIEW: ${satellites.size}", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text("USED IN FIX: ${satellites.count { it.usedInFix }}", color = SuccessColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Tap a satellite row for its GNSS system and receiver measurements.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                if (satellites.isNotEmpty()) {
+                    Text(satellites.groupBy { it.constellation }.toSortedMap().entries.joinToString("   ·   ") {
+                        "${it.key} ${it.value.count { s -> s.usedInFix }}/${it.value.size}"
+                    }, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text("Used / visible   ·   ${satellites.count { it.frequencies.size > 1 }} multi-frequency",
+                        color = TextDim, fontSize = 12.sp)
+                }
+                Text("Tap a dot or row for live measurements. Rings mark satellites used in the fix.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
             }
         }
         if (satellites.isEmpty()) {
@@ -248,6 +270,10 @@ fun SatsScreen() {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("${sat.constellation} · SVID ${sat.id}", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Box(Modifier.fillMaxWidth(.88f).height(3.dp).background(Border)) {
+                            Box(Modifier.fillMaxWidth((sat.cn0 / 55f).coerceIn(0f,1f)).fillMaxHeight()
+                                .background(if (sat.usedInFix) SuccessColor else WarningColor))
+                        }
                         Text("EL ${sat.elevation.toInt()}° · AZ ${sat.azimuth.toInt()}°", color = TextMuted, fontSize = 13.sp)
                     }
                     Text(String.format(java.util.Locale.US, "%.1f dB-Hz", sat.cn0), color = SatColor, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
@@ -264,13 +290,16 @@ fun SatsScreen() {
             containerColor = Panel,
             title = { Text("${sat.constellation} · SVID ${sat.id}", color = Accent, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SatelliteDetail("GNSS system / region", constellationRegion(sat.constellation))
                     SatelliteDetail("Signal C/N₀", String.format("%.1f dB-Hz", sat.cn0))
                     SatelliteDetail("Elevation", String.format("%.1f°", sat.elevation))
                     SatelliteDetail("Azimuth", String.format("%.1f°", sat.azimuth))
                     SatelliteDetail("Used in position fix", if (sat.usedInFix) "Yes" else "No")
                     SatelliteDetail("Carrier frequency", sat.carrierFrequencyHz?.let { String.format("%.3f MHz", it / 1_000_000f) } ?: "Not exposed by receiver")
+                    if (sat.frequencies.size > 1) SatelliteDetail("All carriers", sat.frequencies.joinToString(" / ") {
+                        String.format("%.3f MHz", it / 1_000_000f)
+                    })
                     SatelliteDetail("Baseband C/N₀", sat.basebandCn0?.let { String.format("%.1f dB-Hz", it) } ?: "Not exposed by receiver")
                 }
             },
@@ -282,10 +311,16 @@ fun SatsScreen() {
 @Composable
 private fun SatelliteDetail(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = TextMuted, fontSize = 13.sp)
+        Text(label, color = TextMuted, fontSize = 13.sp, modifier = Modifier.weight(.9f))
         Spacer(Modifier.width(10.dp))
-        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
     }
+}
+
+private fun LiveSatellite.skyPoint(origin: Offset, radius: Float): Offset {
+    val distance = radius * (1f - elevation / 90f)
+    val angle = Math.toRadians((azimuth - 90f).toDouble())
+    return origin + Offset(cos(angle).toFloat()*distance, sin(angle).toFloat()*distance)
 }
 
 private fun constellationName(type: Int): String = when (type) {

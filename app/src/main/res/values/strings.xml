@@ -5,16 +5,10 @@
     <string name="nav_map">MAP</string>
     <string name="nav_sats">SATELLITES</string>
     <string name="nav_hardware">HARDWARE</string>
-    <string name="start_scan">Start scan</string>
     <string name="pause_scan">Pause</string>
     <string name="scan_sources">Scan sources</string>
     <string name="cellular">Cellular · phone permission</string>
     <string name="saver">Battery saver · 60 s Wi-Fi and modem interval</string>
-    <string name="display_group">Map and display</string>
-    <string name="cached">Use cached map tiles only</string>
-    <string name="samples">Show receiver sample counts</string>
-    <string name="reduce_motion">Reduce motion and radar refresh rate</string>
-    <string name="tiles_note">Online tiles send the viewed area to OpenStreetMap. Offline mode uses cached tiles.</string>
     <string name="permissions">Manage Android permissions</string>
     <string name="clear_readings">Pause and clear readings, history and console</string>
     <string name="clear_note">Delete routes in Map. Exported files stay on disk.</string>
@@ -31,7 +25,6 @@
     <string name="settings_language">LANGUAGE</string>
     <string name="settings_app_language">App language</string>
     <string name="settings_accent">ACCENT COLOUR</string>
-    <string name="settings_accent_desc">Choose one of six interface accent colours.</string>
     <string name="settings_locator">LOCATOR</string>
     <string name="settings_locator_sound">Audible proximity cue</string>
     <string name="settings_privacy">PRIVACY &amp; SECURITY</string>
@@ -46,17 +39,10 @@
     <string name="settings_language_help">Language selection changes the app locale. Technical radio data remains in standard technical notation.</string>
     <string name="settings_locator_on">ON</string>
     <string name="settings_locator_muted">MUTED</string>
-    <string name="settings_locator_help">Controls audible proximity cues while locating a selected observation.</string>
     <string name="settings_privacy_help">Wireless identifiers and location trails may be sensitive. Keep exports private and scan only where authorized.</string>
     <string name="settings_application">Application</string>
     <string name="settings_about_text">Developed by Noorzzz. NHSpectrum is a mobile RF observation and wardriving toolkit. Available functions depend on your Android device, permissions and connected hardware.</string>
-    <string name="settings_footer">NHSpectrum · Built for responsible wireless field analysis</string>
     <string name="settings_view">VIEW</string>
-    <string name="settings_disclaimer_text">NHSpectrum is intended for lawful network inventory, RF observation, diagnostics and authorized security work only. Scan only networks and devices that you own or have permission to assess. Do not use the application to disrupt communications, intercept private content, access networks without authorization, or track people or devices without a lawful basis and appropriate consent.
-
-Wireless identifiers and location trails can be sensitive personal data. Store and share exports carefully.
-
-Detection is best-effort: Android permissions, hardware, firmware, RF conditions and vendor restrictions affect what can be observed. Missing fields are not proof that a device or signal is absent. GPS and signal-strength estimates are not guaranteed to be exact.</string>
     <string name="allow_scan">Allow access</string>
     <string name="resume_scan">Resume</string>
     <string name="auto_scan">Scan while the app is open</string>
@@ -65,4 +51,6 @@ Detection is best-effort: Android permissions, hardware, firmware, RF conditions
     <string name="paired_audio">Beep for a selected paired BLE accessory</string>
     <string name="sources_note">Scan resumes when you return. Pause keeps scanning off. Leaving the app stops route recording.</string>
     <string name="wifi_spectrum">Wi-Fi spectrum</string>
+    <string name="interface_font">INTERFACE FONT</string>
+    <string name="settings_disclaimer_text">Use NHSpectrum only where you have permission to scan. Signal strength cannot give a device location. Remote ID hints are unverified.\n\nSet your destination before moving. Use the pin as a straight-line guide and stop safely before touching the screen. GPS can drift.\n\nOnline maps request the area you view from OpenStreetMap. Route exports contain precise phone coordinates. Keep exports and diagnostics private. Flashing firmware can erase data or leave a board unusable.</string>
 </resources>

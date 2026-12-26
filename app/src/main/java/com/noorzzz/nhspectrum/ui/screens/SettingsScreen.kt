@@ -42,7 +42,6 @@ import androidx.core.os.LocaleListCompat
 import com.noorzzz.nhspectrum.ui.theme.*
 
 private data class LanguageOption(val tag: String, val label: String)
-private data class AccentOption(val name: String, val color: Color)
 
 @Composable
 fun SettingsScreen(vm: ScannerViewModel) {
@@ -76,26 +75,12 @@ fun SettingsScreen(vm: ScannerViewModel) {
             LanguageOption("pt", "Português")
         )
     }
-    val accents = remember {
-        listOf(
-            AccentOption("Teal", Color(0xFF20D6B2)),
-            AccentOption("Cyber Blue", Color(0xFF35A7FF)),
-            AccentOption("Violet", Color(0xFFB28BFF)),
-            AccentOption("Amber", Color(0xFFFFB454)),
-            AccentOption("Crimson", Color(0xFFFF667A)),
-            AccentOption("Lime", Color(0xFF9BD95A))
-        )
-    }
     var language by remember { mutableStateOf(prefs.getString("language", "en") ?: "en") }
-    var accentName by remember { mutableStateOf(prefs.getString("accent_name", "Teal") ?: "Teal") }
+    var accentName by remember { mutableStateOf(accents.entries.firstOrNull { it.value == Accent }?.key ?: "Teal") }
     var languageMenu by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(false) }
 
 
-
-    LaunchedEffect(Unit) {
-        accents.firstOrNull { it.name == accentName }?.let { setAccentColor(it.color) }
-    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -112,13 +97,6 @@ fun SettingsScreen(vm: ScannerViewModel) {
             Choice(stringResource(R.string.auto_scan), config.autoScan) { vm.configure(config.copy(autoScan = it)) }
             Choice(stringResource(R.string.paired_audio), config.pairedAudio) { vm.configure(config.copy(pairedAudio = it)) }
             Choice(stringResource(R.string.saver), config.economy) { vm.configure(config.copy(economy = it)) }
-        }
-        SettingsSection(stringResource(R.string.display_group)) {
-            Choice(stringResource(R.string.cached), config.offlineMap) { vm.configure(config.copy(offlineMap = it)) }
-            Choice(stringResource(R.string.samples), config.showDensity) { vm.configure(config.copy(showDensity = it)) }
-            Choice(stringResource(R.string.show_intro), config.showIntro) { vm.configure(config.copy(showIntro = it)) }
-            Choice(stringResource(R.string.reduce_motion), config.quietDisplay) { vm.configure(config.copy(quietDisplay = it)) }
-            Text(stringResource(R.string.tiles_note), fontSize = 13.sp, color = TextDim)
         }
         SettingsSection(stringResource(R.string.settings_language)) {
             Box {
@@ -142,22 +120,36 @@ fun SettingsScreen(vm: ScannerViewModel) {
         }
 
         SettingsSection(stringResource(R.string.settings_accent)) {
-            Text(stringResource(R.string.settings_accent_desc), color = TextMuted, fontSize = 13.sp)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                accents.forEach { option ->
+                accents.forEach { (name, tint) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.clickable {
-                            accentName = option.name
-                            setAccentColor(option.color)
-                            prefs.edit().putString("accent_name", option.name).apply()
+                            accentName = name
+                            setAccentColor(tint)
+                            prefs.edit().putString("accent_name", name).apply()
                         }.padding(3.dp)) {
-                        Box(Modifier.size(34.dp).clip(CircleShape).background(option.color)
-                            .border(if (accentName == option.name) 3.dp else 1.dp,
-                                if (accentName == option.name) TextPrimary else Border, CircleShape))
-                        Text(option.name, color = if (accentName == option.name) TextPrimary else TextMuted, fontSize = 11.sp)
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(tint)
+                            .border(if (accentName == name) 3.dp else 1.dp,
+                                if (accentName == name) TextPrimary else Border, CircleShape))
+                        Text(name, color = if (accentName == name) TextPrimary else TextMuted, fontSize = 11.sp)
                     }
                 }
             }
+        }
+
+        SettingsSection(stringResource(R.string.interface_font)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                typefaces.forEach { (name, typeface) ->
+                    androidx.compose.material3.FilterChip(selected = typefaceName == name,
+                        onClick = {
+                            selectFont(name)
+                            prefs.edit().putString("font_name", name).apply()
+                        }, label = { Text(name, fontFamily = typeface) })
+                }
+            }
+            Text("NH Spectrum    0123456789   /   dBm", color = Accent, fontSize = 14.sp)
+            Choice(stringResource(R.string.show_intro), config.showIntro) { vm.configure(config.copy(showIntro = it)) }
         }
 
         SettingsSection(stringResource(R.string.settings_privacy)) {
@@ -182,10 +174,12 @@ fun SettingsScreen(vm: ScannerViewModel) {
             Text(stringResource(R.string.report_note), color = TextMuted, fontSize = 13.sp)
         }
 
-        Text("NHSpectrum ${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME} · created by Noorzzz/Hiddie",
-            color = TextDim, fontSize = 12.sp)
-        Text(stringResource(R.string.settings_footer), color = TextMuted, fontSize = 9.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp))
+        Column(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("NHSpectrum V.${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME}", color = Accent,
+                fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Created by Noorzzz", color = TextDim, fontSize = 12.sp)
+        }
     }
 
     if (showDisclaimer) {
@@ -195,7 +189,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
             title = { Text(stringResource(R.string.settings_disclaimer_title), color = Accent, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    stringResource(R.string.settings_disclaimer_text),
+                    stringResource(R.string.settings_disclaimer_text), modifier = Modifier.verticalScroll(rememberScrollState()),
                     color = TextDim, fontSize = 14.sp
                 )
             },

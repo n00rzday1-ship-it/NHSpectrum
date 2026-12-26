@@ -6,16 +6,10 @@
     <string name="nav_map">CARTE</string>
     <string name="nav_sats">SATELLITES</string>
     <string name="nav_hardware">MATÉRIEL</string>
-    <string name="start_scan">Démarrer</string>
     <string name="pause_scan">Pause</string>
     <string name="scan_sources">Sources de mesure</string>
     <string name="cellular">Mobile · accès au téléphone</string>
     <string name="saver">Économie · Wi-Fi et modem toutes les 60 s</string>
-    <string name="display_group">Carte et écran</string>
-    <string name="cached">Utiliser uniquement la carte en cache</string>
-    <string name="samples">Afficher les nombres de mesures</string>
-    <string name="reduce_motion">Réduire les animations et la fréquence du radar</string>
-    <string name="tiles_note">En ligne, OpenStreetMap reçoit la zone visible. Hors ligne, la carte utilise le cache.</string>
     <string name="permissions">Gérer les autorisations Android</string>
     <string name="clear_readings">Suspendre et vider les mesures, l’historique et la console</string>
     <string name="clear_note">Supprimez les trajets sur la carte. Les exports restent disponibles.</string>
@@ -32,7 +26,6 @@
     <string name="settings_language">LANGUE</string>
     <string name="settings_app_language">Langue de l’application</string>
     <string name="settings_accent">COULEUR D’ACCENT</string>
-    <string name="settings_accent_desc">Choisissez une des six couleurs d’accent.</string>
     <string name="settings_locator">LOCALISATEUR</string>
     <string name="settings_locator_sound">Alerte sonore de proximité</string>
     <string name="settings_privacy">CONFIDENTIALITÉ ET SÉCURITÉ</string>
@@ -47,17 +40,10 @@
     <string name="settings_language_help">Le choix de la langue modifie la langue de l’application. Les données radio techniques conservent leur notation standard.</string>
     <string name="settings_locator_on">ACTIVÉ</string>
     <string name="settings_locator_muted">MUET</string>
-    <string name="settings_locator_help">Contrôle les alertes sonores de proximité pendant la localisation d’une observation sélectionnée.</string>
     <string name="settings_privacy_help">Les identifiants sans fil et les trajets de localisation peuvent être sensibles. Protégez les exports et ne scannez qu’avec autorisation.</string>
     <string name="settings_application">Application</string>
     <string name="settings_about_text">Développé par Noorzzz. NHSpectrum est une boîte à outils mobile d’observation RF et de wardriving. Les fonctions dépendent de l’appareil Android, des autorisations et du matériel connecté.</string>
-    <string name="settings_footer">NHSpectrum · Analyse radio de terrain responsable</string>
     <string name="settings_view">VOIR</string>
-    <string name="settings_disclaimer_text">NHSpectrum est destiné uniquement à l’inventaire légal des réseaux, à l’observation RF, au diagnostic et aux travaux de sécurité autorisés. Ne scannez que les réseaux et appareils que vous possédez ou que vous êtes autorisé à évaluer. N’utilisez pas l’application pour perturber les communications, intercepter des contenus privés, accéder à des réseaux sans autorisation ou suivre des personnes ou appareils sans base légale et consentement approprié.
-
-Les identifiants sans fil et les historiques de localisation peuvent constituer des données personnelles sensibles. Stockez et partagez les exports avec prudence.
-
-La détection est réalisée au mieux : les autorisations Android, le matériel, le micrologiciel, les conditions RF et les restrictions du fabricant influent sur les observations possibles. L’absence de champs ne prouve pas l’absence d’un appareil ou d’un signal. Les estimations GPS et de puissance du signal ne sont pas garanties exactes.</string>
     <string name="allow_scan">Autoriser</string>
     <string name="resume_scan">Reprendre</string>
     <string name="auto_scan">Analyser quand l’application est ouverte</string>
@@ -66,4 +52,6 @@ La détection est réalisée au mieux : les autorisations Android, le matériel,
     <string name="paired_audio">Bip pour l’accessoire BLE appairé sélectionné</string>
     <string name="sources_note">L’analyse reprend à votre retour sauf si vous la suspendez. Quitter l’application arrête le suivi du trajet.</string>
     <string name="wifi_spectrum">Spectre Wi-Fi</string>
+    <string name="interface_font">POLICE</string>
+    <string name="settings_disclaimer_text">Analyse uniquement autorisée. Le signal ne situe pas un appareil. Les indices Remote ID ne sont pas vérifiés.\n\nLa ligne est directe. Le GPS peut dériver. Arrêtez-vous en sécurité avant de toucher l’écran.\n\nOpenStreetMap reçoit la zone consultée. Protégez les diagnostics et trajets contenant les coordonnées précises. Installer un micrologiciel peut effacer les données ou rendre la carte inutilisable.</string>
 </resources>

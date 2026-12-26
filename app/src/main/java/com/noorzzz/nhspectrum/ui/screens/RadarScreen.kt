@@ -190,7 +190,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
                 }
                 ScanButton(vm, start)
             }
-            RadarPlot(plotSize, shown, slots, running && !config.quietDisplay, picked, direction) {
+            RadarPlot(plotSize, shown, slots, running && android.animation.ValueAnimator.areAnimatorsEnabled(), picked, direction) {
                 picked = if (picked == it) null else it
             }
             if (goal != null) {
@@ -204,8 +204,8 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, spectrum: () -> Unit) {
             }
             if (selected != null) {
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(config.quietDisplay) {
-                    while (true) { now = System.currentTimeMillis(); delay(if (config.quietDisplay) 5000L else 1000L) }
+                LaunchedEffect(Unit) {
+                    while (true) { now = System.currentTimeMillis(); delay(1000L) }
                 }
                 Surface(onClick = { showDetails = true }, color = Panel, shape = MaterialTheme.shapes.medium) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -41,6 +41,11 @@ class FieldSmokeTest {
         ui.onNodeWithText("Firmware").performClick()
         ui.onNodeWithText("Review update").assertIsNotEnabled()
         ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithTag("terminal-input").performTextInput("whoami")
+        ui.onNodeWithText("Send").performClick()
+        ui.onNodeWithText("operator · NHSpectrum app session").assertExists()
+        ui.onNodeWithText("↑").performClick()
+        ui.onNodeWithTag("terminal-input").assertTextContains("whoami")
         ui.onNodeWithText("/help").performClick()
         ui.onNodeWithText("Follow").assertExists()
         tab("SATELLITES")
@@ -73,10 +78,14 @@ class FieldSmokeTest {
         ui.onNodeWithText("Scan while the app is open").performScrollTo().assertIsOff().performClick().assertIsOn()
     }
 
-    @Test fun offlineMapWithNoLocationDoesNotRecord() {
+    @Test fun mapPinSurvivesPauseAndNoLocationDoesNotRecord() {
         overview()
         tab("SETTINGS")
-        ui.onNodeWithText("Use cached map tiles only").performScrollTo().performClick().assertIsOn()
+        ui.onNodeWithText("Use cached map tiles only").assertDoesNotExist()
+        ui.onNodeWithText("Hack Mono").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("NHSpectrum V.0.07").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Created by Noorzzz").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("System").performScrollTo().performClick()
         tab("MAP")
         ui.onNodeWithText("Allow location").assertExists()
         ui.onNodeWithContentDescription("Current location").assertIsDisplayed().assertHasClickAction()
@@ -85,7 +94,18 @@ class FieldSmokeTest {
         ui.onNodeWithText("GeoJSON").assertIsNotEnabled()
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        ui.onNodeWithText("Offline · cached tiles only").assertExists()
+        ui.onNodeWithText("Recenter").assertDoesNotExist()
+        ui.onNodeWithText("REQUESTING TILES", substring = true).assertDoesNotExist()
+        ui.onNodeWithTag("survey-map").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset(width*.48f,height*.36f), durationMillis = 950L)
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Unpin").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Unpin").performScrollTo().performClick()
+        ui.onNodeWithText("Pin center").performScrollTo().performClick()
+        ui.onNodeWithText("Destination pinned",substring = true).assertExists()
+        ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        ui.onNodeWithText("Unpin").assertExists()
         tab("RADAR")
     }
 

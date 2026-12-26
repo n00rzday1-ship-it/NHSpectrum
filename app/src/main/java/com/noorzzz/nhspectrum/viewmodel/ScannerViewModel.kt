@@ -106,9 +106,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val selectedEspDevice: StateFlow<EspObservedDevice?> = _selectedEspDevice.asStateFlow()
 
     private val _terminalLines = MutableStateFlow(listOf(
-        "HUNTWARE // NHSpectrum hardware console",
-        "USB companion: not connected",
-        "Type /help for local commands and supported ESP32 operations."
+        "HUNTWARE   /   NHSpectrum V.${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME}",
+        "Local diagnostics  ·  USB serial 115200 8N1",
+        "Type /help for commands. Use ↑ and ↓ for history."
     ))
     val terminalLines: StateFlow<List<String>> = _terminalLines.asStateFlow()
     private var scanJob: Job? = null
@@ -355,16 +355,30 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             ?: addTerminalLine("Chip unconfirmed. Use /connect for a single adapter or select a port in Hardware.")
     }
 
+    fun showHistory(commands: List<String>) {
+        addTerminalLine("PROMPT|history")
+        if (commands.isEmpty()) addTerminalLine("No commands in this session.")
+        commands.takeLast(32).forEachIndexed { index, command -> addTerminalLine("  ${index + 1}  $command") }
+    }
+
     fun sendCommand(raw: String) {
         if (_firmwareBusy.value) return
-        val command = raw.trim().take(180)
+        val command = raw.filterNot { it.isISOControl() }.trim().take(180)
         if (command.isBlank()) return
         val normalized = command.lowercase()
-        addTerminalLine("> $command")
+        addTerminalLine("PROMPT|$command")
 
         when {
             normalized in setOf("/help", "help", "?") -> printHelp()
-            normalized == "/detect" -> describeUsb()
+            normalized == "whoami" -> addTerminalLine("operator · NHSpectrum app session")
+            normalized in setOf("uname", "uname -a") -> addTerminalLine(
+                "Android ${android.os.Build.VERSION.RELEASE} · API ${android.os.Build.VERSION.SDK_INT} · ${android.os.Build.MODEL} · NHSpectrum V.${com.noorzzz.nhspectrum.BuildConfig.VERSION_NAME}")
+            normalized == "date" -> addTerminalLine(java.text.DateFormat.getDateTimeInstance().format(java.util.Date()))
+            normalized == "uptime" -> {
+                val seconds = android.os.SystemClock.elapsedRealtime() / 1000L
+                addTerminalLine("Phone up ${seconds / 3600}h ${seconds / 60 % 60}m ${seconds % 60}s")
+            }
+            normalized in setOf("/detect", "lsusb") -> describeUsb()
             normalized == "/connect" -> { refreshUsb(); connectEsp32() }
             normalized == "/disconnect" -> disconnectEsp32()
             normalized == "/wifi" -> {
@@ -432,7 +446,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     private fun printHelp() {
         listOf("SECTION|NHSpectrum · USB and diagnostics",
-            "CMD|/detect|Refresh USB drivers, permissions and reported chip",
+            "CMD|whoami · uname -a · date · uptime|App session and phone information",
+            "CMD|history · clear|Session commands and console reset",
+            "CMD|/detect · lsusb|Refresh USB drivers, permissions and reported chip",
             "CMD|/connect · /disconnect|Request a serial link or close it",
             "CMD|/firmware|Review a trusted WROOM ZIP before sector erase and install",
             "CMD|/wifi · /ble|Review phone radio health and current readings",

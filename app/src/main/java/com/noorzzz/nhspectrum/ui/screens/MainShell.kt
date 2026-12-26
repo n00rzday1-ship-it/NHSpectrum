@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.noorzzz.nhspectrum.R
+import com.noorzzz.nhspectrum.app.MonitorNotification
 import com.noorzzz.nhspectrum.ui.theme.*
 import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
@@ -42,6 +43,22 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
     val active = phase.isAtLeast(Lifecycle.State.STARTED)
     val config by vm.settings.collectAsStateWithLifecycle()
 
+    val running by vm.running.collectAsStateWithLifecycle()
+    val monitor = remember(context) { MonitorNotification(context.applicationContext) }
+    val notificationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(running, phase) {
+        if (running && phase == Lifecycle.State.RESUMED && Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            val prefs = context.getSharedPreferences("nhspectrum_prefs", 0)
+            if (!prefs.getBoolean("asked_notifications", false)) {
+                prefs.edit().putBoolean("asked_notifications", true).apply()
+                notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+    LaunchedEffect(running, active, monitor) {
+        if (running && active) monitor.display(vm.snapshot) else monitor.clear()
+    }
     val session by vm.wardriveState.collectAsStateWithLifecycle()
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vm.resumeScanning()
@@ -72,7 +89,7 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
     }
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) vm.background()
+            if (event == Lifecycle.Event.ON_STOP) { vm.background(); monitor.clear() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -95,7 +112,6 @@ fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
                         Text(stringResource(R.string.scan_sources), color = TextDim, modifier = Modifier.weight(1f))
                         ScanButton(vm, ::start)
                     }
-                    val running by vm.running.collectAsStateWithLifecycle()
                     if (running && missingGrant) TextButton(onClick = ::start) { Text(stringResource(R.string.allow_scan)) }
                     ScannerScreen(vm, openSpectrum)
                 }

@@ -29,7 +29,7 @@ jobs:
           gh api "repos/$GH_REPO/contents/docs/preview.md?ref=$GITHUB_SHA" --jq .content | base64 -d > preview.md
           version=$(sed -n '2s/^version: //p' preview.md)
           run=$(sed -n '3s/^build_run: //p' preview.md)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9.-]+$ && "$run" =~ ^[0-9]+$ ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+-[a-zA-Z0-9.-]+)?$ && "$run" =~ ^[0-9]+$ ]]
           [[ $(sed -n '1p' preview.md) == --- && $(sed -n '4p' preview.md) == --- ]]
           tail -n +5 preview.md > changes.md
           grep -q '[^[:space:]]' changes.md
