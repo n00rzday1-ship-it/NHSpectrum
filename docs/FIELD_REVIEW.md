@@ -7,10 +7,10 @@ Baseline reviewed on 23 December 2026 — `feat/radio-subsystems-architecture-v1
 | Area | Baseline finding | Decision |
 | --- | --- | --- |
 | Android build | Source files split across two nearly identical directories. CI installed platform 36 for a platform 35 build and packaged only debug. | Consolidate Kotlin packages, use platform 35, build debug and unsigned release, exercise the UI on API 29 and 35. |
-| App shell | Startup showed hard-coded successful checks. All permissions were requested at launch, and an ongoing notification could outlive the scan. | Lightweight branding, start paused, request selected permissions on demand, stop phone work on background and remove the ongoing notification. |
+| App shell | Startup showed hard-coded successful checks. All permissions were requested at launch, and an ongoing notification could outlive the scan. | Show a skippable logo intro. Request permissions on demand. Remember manual pause and otherwise resume enabled phone sources when the app returns. Never restart recording automatically. |
 | Radio repository | Receipt time replaced Wi-Fi and BLE observation time. Failed broadcasts reread cached data. The modem path referenced a newer timestamp method on Android 10. | Convert device timestamps, ignore stale callbacks, handle unsupported services, use API-specific timestamps, expire absent readings. |
 | Metadata | Duplicate frequency mapping rounded invalid centers. Unknown security could be labelled open. Hard-coded vendors and a constant false attack flag implied a check. | Share one classifier, display missing data explicitly, remove guesses, group advertised security and ciphers. |
-| Rendering | Synthetic sweep and golden-angle targets resembled directions. Fixed-pixel arches assumed missing widths and could overflow. | Use strength for radius and label the angle as icon spacing. Reserve directional guidance for the map pin. Show measured per-batch frequency peaks and a table. |
+| Rendering | Synthetic sweep and golden-angle targets resembled directions. Fixed-pixel arches assumed missing widths and could overflow. | Use strength for radius and label the angle as icon spacing. Reserve directional guidance for the map pin. Plot measured primary peaks, validated widths and updates over time. |
 | GPS and persistence | Hidden map opened at startup. Reusing a snapshot attached persistent identifiers to several locations. Saves serialized the full object on the main thread. | Defer map creation, gate stale GPS, use time-bounded counts, keep writes on a single conflated IO queue and avoid invalid one-vertex LineStrings. |
 | USB | Any first serial driver could receive a command. Device detach had no explicit handler. Oversized frames could leave a valid-looking suffix. | Detect attached devices, require selection, separate serial and protocol state, reset on removal, discard oversized lines through their terminator. |
 | Firmware | Capacity defaulted to a prior board, ZIP inflation was unbounded, and the ROM path used stub-style response sizing and block padding. | Require a known profile and reported capacity, bound decompression and verify CRC and partition layout, require confirmation, use the classic ROM SPI setup, 1 KiB blocks and four-byte status. |
@@ -30,13 +30,23 @@ Use the build, firmware and emulator workflow results for the exact revision bei
 2. Compare GNSS fixes and the rendered route against independent reference points. Check coarse-only permission, tunnels, disabled GPS, a corrupted cache and airplane mode. A missing tile must not be mistaken for a bad GPS fix.
 3. On expendable backed-up test boards verify the USB bridge, actual flash capacity, boot profile and uploaded package independently. Check denial, detach, multiple devices and reconnect. Validate an entire update and reboot before approving any field install. Keep a known-good independent recovery method available.
 4. Evaluate optional inference on a compatible phone with an approved model. Check memory pressure, invalid files, cancellation and whether answers remain grounded. Device storage limits and model compatibility vary.
-5. Review locales, accessibility, release signing and owner-controlled distribution. Scan and map settings are translated in eight locales. Technical views and the console still use English. A complete translation and screen-reader audit is pending.
+5. Review locales, accessibility, release signing and owner-controlled distribution. Core settings and the field disclaimer are translated in eight locales. Technical views and the console still use English. A complete translation and screen-reader audit is pending.
 
 ## Boundaries
 
-There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The offline map uses cached tiles. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
+There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The map relies on cached tiles when offline. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
+
+### V.0.07 phone checks
+
+- Cold launch with the animation switch on and off. Check Android animation scale and tap to skip. Verify notification permission grant and denial, changing totals and cleanup on pause or background.
+- Pair a personal accessory in Android, check saved versus advertising entries, then disable Bluetooth and enable it again. Confirm readings disappear on power loss. Test a Classic-only headset separately.
+- Select an advertising paired BLE accessory and turn on the cue. Test mute, expired samples, a tab switch, unpairing and returning from the background. An unpaired reading must never offer audio.
+- Compare the channel chart with your own router settings. Check a missing center frequency, two overlapping widths and band changes. The chart outlines reported widths only.
+- Test current location after a drag, a denied permission and a disabled provider. Check that a stale fix cannot move the camera. Verify that leaving the foreground ends recording even when automatic scanning resumes.
 
 ## References
+
+- [Android Bluetooth pairing and discovery](https://developer.android.com/develop/connectivity/bluetooth/find-bluetooth-devices) and [BLE advertisement settings](https://developer.android.com/reference/android/bluetooth/le/ScanSettings.Builder)
 
 - [Android Wi-Fi result semantics](https://developer.android.com/develop/connectivity/wifi/wifi-scan), [result timestamps](https://developer.android.com/reference/android/net/wifi/ScanResult) and [cell information timestamps](https://developer.android.com/reference/android/telephony/CellInfo)
 - [Android USB host lifecycle](https://developer.android.com/develop/connectivity/usb/host)

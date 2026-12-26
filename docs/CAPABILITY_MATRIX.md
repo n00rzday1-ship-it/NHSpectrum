@@ -4,9 +4,10 @@ Read this table as an implementation inventory. Field validation is tracked in t
 
 | Source | Available | Limits |
 | --- | --- | --- |
-| Android Wi-Fi | Advertised security, RSSI, primary frequency, band, channel and width when reported | Throttled by Android. Unknown security stays unknown. Channel history does not measure continuous RF power. |
-| Android BLE | Recent advertisements, RSSI, advertised power, service UUIDs and company identifiers | No arbitrary packet capture. An identifier does not verify a device model. Raw manufacturer payloads are omitted. |
-| Remote ID hints | BLE frame category and RSSI | Unverified subset of BLE. No aircraft or operator position, aircraft count or identity claim. |
+| Android Wi-Fi | Advertised security, RSSI, primary frequency, band, channel, standard, center frequencies and width when reported | Throttled by Android. Unknown security stays unknown. Channel history does not measure continuous RF power. |
+| Android BLE | Legacy advertisements and supported extended advertisements, RSSI, advertised power, service UUIDs and company identifiers | No arbitrary packet capture. An identifier does not verify a device model. Raw manufacturer payloads are omitted. |
+| Paired accessories | Android bond list with Classic, dual or BLE type where available. Optional sound for a selected bonded BLE accessory with recent readings | A pairing can be stale. Classic discovery and pairing run in Android settings. No sound without a fresh BLE reading. |
+| Remote ID hints | BLE frame category and RSSI, including supported message packs | Unverified subset of BLE. No aircraft or operator position, aircraft count or identity claim. |
 | Modem | Validated LTE and NR observations, Android-reported RSRP and optional RSRQ, band and channel | Disabled initially. A missing or partial modem response is inconclusive. No tower positions. |
 | Radar | Strength, age, advertised BLE service icons and a separate arrow for a manual destination | Phone RSSI cannot establish a radio bearing. Icon angles are layout slots. A Remote ID hint cannot confirm an aircraft. |
 | GNSS | Phone fix, route and satellite status when supplied | Receiver accuracy is an estimate. No imagery or external correction source. |

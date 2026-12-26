@@ -1,23 +1,31 @@
 ---
-version: 2.5.0-rc02
-build_run: 51814283669
+version: 0.07
+build_run: 51916876314
 ---
 
-Requires **Android 10 or newer**. The seven tabs are back. Choose sources in **Settings** and tap **Start scan** to request permissions. The phone works without an ESP32.
+**NHSpectrum V.0.07 · Created by Noorzzz**  
+Android 10 and later. Android version code 13 follows the earlier 2.5.0 previews.
 
-## What changed
+## Getting started
 
-- **Radar** brings back the circular sweep, four counters and teal theme. Tap a counter to filter readings or a signal icon to inspect it. The Bluetooth icon changes when a device advertises a recognized service. Drone icons indicate unconfirmed Remote ID hints.
-- **Map** now reuses route and sample overlays. Long-press to pin a destination. The dashed red line shows the direct path to the pin and the solid line follows your recorded route. A separate red arrow on Radar points toward the pin when GPS and the compass are usable. Individual radio angles are for readability. Signal strength cannot determine left or right.
-- **Survey export** supports JSON and GeoJSON. Start scanning before recording to include fresh signal counts. JSON includes available peak strengths. Stop recording to export. Both formats contain precise phone coordinates and omit individual radio identifiers.
-- **Satellites** refreshes open details and favors signals used in the fix when the receiver reports multiple bands for one satellite.
-- **Hardware** replaces OPS. In **Term**, type `/help` to see USB, firmware and diagnostic commands. Passive event counts require compatible firmware. Android updates are limited to recognized ESP32-WROOM-32 profiles reporting 2 or 4 MiB. Only image sectors are erased.
-- **Settings** includes reduced motion and translated scan, map and privacy controls. Some technical screens remain in English.
+Allow precise location and Nearby devices for the enabled sources. Accept notifications for live counts in the notification shade. Scanning resumes when you return to the app. Pause stays in effect until you resume. Recording always requires an explicit start.
+
+## Changes
+
+- The new intro animates the supplied NH emblem, red scan line and capability log. Tap to skip. Choose System, Hack Mono or Serif and one of four accent colors in Settings.
+- Radar has a smooth outer circle and a tappable Wi-Fi spectrum preview. Tap an icon and open its details. The chart shows measured peaks and reported widths in the selected band. The history includes up to 24 updates.
+- Scan → Bluetooth separates paired accessories from live BLE readings. Find accessories opens Android discovery. Select a paired BLE accessory on Radar and enable beeps to hear changes in signal strength. The sound stops after three seconds without a fresh reading.
+- Remote ID reports compatible BLE frame categories, including message packs. Hints are unverified. Wi-Fi Remote ID is unsupported. RSSI cannot establish the position or direction of a transmitter.
+- Hold the map to set a destination or use Pin center. The crosshair returns to your current location. The dashed red line points directly to your pin. The solid red line follows your recorded route. Stop recording to export JSON or GeoJSON. Both include your phone coordinates and omit individual device identifiers.
+- Tap a dot in Satellites for receiver details. Check constellation totals, multi-frequency readings and the rings showing which satellites contribute to a fix.
+- HUNTWARE adds session history, arrow keys and local diagnostic commands. Type `/help` for the command list. The console has no access to a system shell.
 
 ## Verification
 
-The [Android build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/51814283669) passed all 37 unit tests, Android lint and APK signature verification. Three [app tests](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/51814283671) passed on each of the Android 10 and Android 15 emulators. They cover navigation, activity recreation, firmware controls without a connected board, offline map behavior and route exports. Physical radio reception, GNSS accuracy and USB flashing remain unverified.
+[Android build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/51916876314) · [Android 10 and 15 emulator checks](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/51916876273)
+
+All 42 unit tests passed. Android lint and APK signature verification passed. Five app tests passed on each emulator, covering navigation, Bluetooth diagnostics, font changes, command history, map gestures, and survey export. Live radio reception, audio, GPS accuracy and board flashing still require physical hardware.
 
 ## Upcoming
 
-Physical phone checks for battery life, GNSS, compass alignment and dense radio environments. ESP32 update and recovery tests on spare hardware. Screen-reader, translation and production-signing review.
+Physical phone checks for Bluetooth interoperability, notification behavior, GNSS accuracy and battery life. ESP32 recovery testing and production signing remain open.
