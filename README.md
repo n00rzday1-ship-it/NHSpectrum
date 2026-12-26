@@ -4,11 +4,11 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.07](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.07/NHSpectrum-0.07-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.07) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.08](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.08/NHSpectrum-0.08-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.08) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
-**Upcoming work** includes GPS accuracy and battery checks on physical phones, ESP32 update and recovery tests, and a review of translations and screen-reader navigation. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
+**Upcoming work** includes checks on SIM-free devices and dual-SIM handsets from different carriers, listening tests with paired accessories and a comparison between ESP32 event counts and the live chart. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
 
 ## Using the app
 
@@ -18,9 +18,9 @@ This debug-signed preview is for test devices. If Android reports a signing conf
 | Scan | Review recent readings and advertised Wi-Fi security. Tap **Wi-Fi spectrum** for channel widths, peak readings and 24 updates of history. Export channel peaks as CSV. |
 | Map | Tap the crosshair to follow your location. Long-press the map or use **Pin center** to set a destination. Follow the dashed red guide and record your phone’s path in solid red. Export a session as JSON or GeoJSON. |
 | Satellites | Check which satellites the phone uses for a fix. Tap a plotted dot or row for live measurements. A ring marks use in the fix. North is up and the center is overhead. |
-| Hardware | Review phone capabilities, USB drivers, permissions and the firmware profile. Open the field guide here. |
+| Hardware | Review permissions and USB status, open the field guide or view the last minute of ESP32 management events. |
 | Term | Connect a USB companion, run diagnostics and review a firmware update. Type `/help` for available commands. |
-| Settings | Choose scan sources, battery saver, launch animation, language, accent and font. |
+| Settings | Choose scan sources, locator sound, battery saver, launch animation, language, accent and font. |
 
 Choose sources under **Settings**. Use **Allow access** to grant precise location and the permissions needed by enabled sources. Android can deny or rate-limit results. If another source needs permission, check **Scan → Allow access**. **Pause** clears live readings and stays in effect across restarts. **Resume** restores automatic foreground scanning. Leaving the app stops scanning and ends route recording. Returning never starts a recording. Stop a connected USB board separately.
 
@@ -32,8 +32,17 @@ Allow notifications to keep an eye on Wi-Fi, BLE, cell and Remote ID totals in t
 
 1. Open **Scan → Bluetooth**. The first list shows accessories already paired in Android. **Find accessories** opens the system Bluetooth screen for discovery and pairing. A saved pairing alone cannot confirm presence.
 2. Check **BLE advertisements** for live readings. Some accessories use only Classic Bluetooth or stop advertising when connected. If the list is empty, check Bluetooth, device location, Nearby devices permission and the Bluetooth switch in NHSpectrum.
-3. Select your own paired BLE accessory on **Radar** and tap **Enable paired accessory beeps**. Turn up media volume. Stronger signals give faster beeps. The cue stops after three seconds without a fresh reading, when deselected, or when you leave Radar. Turn it off with **Mute beeps** or in Settings.
-4. **Remote ID** shows unverified BLE frame categories, including message packs where supported. No aircraft or operator position is decoded. Wi-Fi Remote ID is unsupported.
+3. In **Radar → BLE**, tap your paired accessory and choose **Locate my accessory**. Move slowly. The graph keeps up to 20 smoothed readings. Faster beeps indicate stronger reception. A wall, your grip or a change in transmit power can also affect reception. Signal strength alone cannot give left or right, or a distance in metres.
+4. Use **Settings → Locator → Test beep** to check media volume. The sound switch there and the switch in the locator share one saved preference. You can follow the graph silently. Sound stops when you close the locator, leave the foreground or go three seconds without a fresh reading.
+5. **Remote ID** shows unverified BLE frame categories, including message packs where supported. No aircraft or operator position is decoded. Wi-Fi Remote ID is unsupported.
+
+### Checking cell reception with or without a SIM
+
+Tap **Radar → CELL** or **Scan → Cell**. If you upgraded with the source turned off, tap **Enable cellular**. Turn on phone location and grant precise location. The app checks all available radios even without a SIM. Phone permission enables SIM labels and separate requests for each visible active subscription. Without that permission the app still checks the device-wide cell list.
+
+- **Serving** means the modem reports a registered cell. On a dual-SIM phone, look for the SIM 1 and SIM 2 labels when supplied. Open a reading for operator, network code, technology, signal, channel, cell ID and available quality and band information.
+- **Neighbor** includes other networks when Android supplies them. The phone may withhold identifiers or return no observations with a SIM removed. Several cells can belong to one physical tower.
+- **Signal only** means a recent power measurement without enough identifying information. Android 11 and later can also provide separate SIM signal levels. These readings stay out of cell totals in the notification and route. If the list is empty, check the status for blocked permissions, airplane mode, timeouts or an unavailable modem. Android may give no recent reports even in a covered area.
 
 ### Reading Wi-Fi spectrum
 
@@ -54,6 +63,12 @@ Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Ch
 - `/wifi` and `/ble` summarize local phone diagnostics. `/alerts` reads deauthentication and disassociation counters from compatible passive firmware. A management event by itself does not establish an attack.
 - The built-in lab commands on supported firmware produce clearly labelled synthetic events. The diagnostics-only build keeps its radios off.
 - `/firmware` opens the same review flow as **Firmware**. Back up your board independently first. Use only a trusted, matching WROOM-32 ZIP with `bootloader.bin`, `partitions.bin` and `firmware.bin`. After confirmation, the installer erases the affected sectors and checks the bytes written. Read the [update limits](docs/HARDWARE_PROTOCOL_V1.md) before connecting a board.
+
+### Reading the ESP32 waterfall
+
+After connecting a compatible passive HUNTWARE board, open **Hardware → Deauth waterfall**. Wait for its status. Choose **Start passive monitor** if stopped. Check that the highlighted 2.4 GHz channel matches the channel you expect. The board listens on one channel at a time. Use **Stop passive monitor** to stop it.
+
+Each row covers one second of USB arrival time. The newest row is at the top. Red marks deauthentication, amber marks disassociation, and brighter marks mean more frames. Blue shows peak received strength. Tap a mark to read its time, channel, counts and strength. Check the queue drop total for missed frames. The 60-second window excludes lab simulations. A blank area means no event was received there. This event history cannot provide an SDR noise floor or prove an attack.
 
 ## Data and privacy
 

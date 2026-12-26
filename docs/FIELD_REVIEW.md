@@ -36,7 +36,13 @@ Use the build, firmware and emulator workflow results for the exact revision bei
 
 There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The map relies on cached tiles when offline. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
 
-### V.0.07 phone checks
+### V.0.08 phone and companion checks
+
+- On a dual-SIM handset, confirm the SIM labels and technology for BSNL and Airtel. Change the default data SIM and check for stale labels. Repeat with a single SIM, without a SIM, with phone permission denied and with location off. Treat missing observations as unavailable. Check that signal-only rows are excluded from route samples.
+- In Radar, tap a paired BLE reading and open Locate my accessory. Check the graph while walking toward and away from your own accessory. Test media volume, mute from either switch, recreation, stale readings and stopping. A power change alone cannot establish physical range.
+- On a compatible passive ESP32, compare event rows with USB timestamps and the indicated channel. Verify separate counts and peak strength, queue drops, 60-second expiry, stop, unplug and reconnect. Check that simulated events and cumulative counters never create chart marks.
+
+### Regression checks
 
 - Cold launch with the animation switch on and off. Check Android animation scale and tap to skip. Verify notification permission grant and denial, changing totals and cleanup on pause or background.
 - Pair a personal accessory in Android, check saved versus advertising entries, then disable Bluetooth and enable it again. Confirm readings disappear on power loss. Test a Classic-only headset separately.
@@ -49,6 +55,7 @@ There is one local route, no multi-session database. Long sessions still incur f
 - [Android Bluetooth pairing and discovery](https://developer.android.com/develop/connectivity/bluetooth/find-bluetooth-devices) and [BLE advertisement settings](https://developer.android.com/reference/android/bluetooth/le/ScanSettings.Builder)
 
 - [Android Wi-Fi result semantics](https://developer.android.com/develop/connectivity/wifi/wifi-scan), [result timestamps](https://developer.android.com/reference/android/net/wifi/ScanResult) and [cell information timestamps](https://developer.android.com/reference/android/telephony/CellInfo)
+- [Android cell reports](https://developer.android.com/reference/android/telephony/TelephonyManager#getAllCellInfo()) and [signal strength](https://developer.android.com/reference/android/telephony/SignalStrength)
 - [Android USB host lifecycle](https://developer.android.com/develop/connectivity/usb/host)
 - [Classic ESP32 serial protocol](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/serial-protocol.html), [firmware image structure](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/firmware-image-format.html) and [partition tables](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/partition-tables.html)
 - [LiteRT-LM Kotlin API](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.16.1/docs/api/kotlin/getting_started.md)
