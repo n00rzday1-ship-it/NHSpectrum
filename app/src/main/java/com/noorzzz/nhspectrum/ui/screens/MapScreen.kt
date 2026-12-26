@@ -256,22 +256,14 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         }
     }
 
-    // Match the last green osmdroid lifecycle pattern (build #316):
-    // resume once when this screen enters composition, pause on disposal.
-    // AndroidView owns View detachment; never call MapView.onDetach() manually.
-    DisposableEffect(mapView) {
-        val view = mapView
-        runCatching { view?.onResume() }
+    // Capture the exact instance that keyed this effect. AndroidView may set
+    // mapView between composition and effect startup. A previous effect must
+    // never pause a newly attached map or clear its route and camera handles.
+    val attachedMap = mapView
+    DisposableEffect(attachedMap) {
+        runCatching { attachedMap?.onResume() }
             .onFailure { Log.e(MAP_TAG, "MapView resume failed", it) }
-        onDispose {
-            runCatching { view?.onPause() }
-            if (mapView === view) {
-                mapView = null
-                routeLine = null
-                userMarker = null
-                observationMarkers.clear()
-            }
-        }
+        onDispose { runCatching { attachedMap?.onPause() } }
     }
 
     // The dashed guide is a straight line to a manually chosen pin. Never send
@@ -282,8 +274,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(26f, 14f), 0f)
         outlinePaint.isAntiAlias = true
     } }
-    DisposableEffect(mapView, destination) {
-        val map = mapView
+    DisposableEffect(attachedMap, destination) {
+        val map = attachedMap
         val pin = destination?.let { target -> map?.let {
             Marker(it).apply {
                 position = GeoPoint(target.latitude, target.longitude)
@@ -431,8 +423,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         overlays.add(line)
                         routeLine = line
 
-                        mapView = this
                     }
+                    mapView = map
                     map
                 } catch (error: Exception) {
                     Log.e(MAP_TAG, "MapView initialization failed", error)
@@ -518,13 +510,17 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                             enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
                         TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
                             enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
-                        if (destination != null) TextButton(onClick = { viewModel.pin(null) }) { Text("Unpin") }
-                        else TextButton(onClick = {
-                            mapView?.mapCenter?.let { point ->
-                                followLocation = false
-                                viewModel.pin(Waypoint(point.latitude, point.longitude))
+                        TextButton(
+                            enabled = destination != null || attachedMap != null,
+                            onClick = {
+                                if (destination != null) viewModel.pin(null)
+                                else attachedMap?.let { map ->
+                                    val point = map.projection.fromPixels(map.width / 2, map.height / 2)
+                                    followLocation = false
+                                    viewModel.pin(Waypoint(point.latitude, point.longitude))
+                                }
                             }
-                        }, enabled = mapView != null) { Text("Pin center") }
+                        ) { Text(if (destination != null) "Unpin" else "Pin center") }
                         TextButton(onClick = { confirmClear = true },
                             enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
                     }

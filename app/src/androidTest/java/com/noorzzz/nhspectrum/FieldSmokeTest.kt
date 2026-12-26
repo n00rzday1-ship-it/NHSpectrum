@@ -101,13 +101,17 @@ class FieldSmokeTest {
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         ui.onNodeWithText("Recenter").assertDoesNotExist()
         ui.onNodeWithText("REQUESTING TILES", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("Pin center").assertIsEnabled()
         ui.onNodeWithTag("survey-map").performTouchInput {
             longClick(androidx.compose.ui.geometry.Offset(width*.48f,height*.36f), durationMillis = 950L)
         }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Unpin").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Unpin").performScrollTo().performClick()
-        ui.onNodeWithText("Pin center").performScrollTo().performClick()
-        ui.onNodeWithText("Destination pinned",substring = true).assertExists()
+        ui.onNodeWithText("Pin center").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Destination pinned", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Destination pinned", substring = true).assertExists()
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         ui.onNodeWithText("Unpin").assertExists()
