@@ -38,12 +38,39 @@ class ModemPolicyTest {
     }
 
     @Test fun acceptsLegacyRadioAndRejectsStaleOrFutureMeasurements() {
-        for (radio in listOf("GSM","WCDMA","TD-SCDMA","LTE","NR 5G")) {
+        for (radio in listOf("GSM","WCDMA","TD-SCDMA","LTE","NR 5G","CDMA")) {
             fun sample(time: Long) = ModemPolicy.reading(radio,"carrier","40499",1,true,-98,
                 "dBm",time,now,cid=55)
             assertEquals(radio,sample(now)?.type)
             assertNull(sample(now-120_001))
             assertNull(sample(now+1))
         }
+    }
+
+    @Test fun simFreeReadingsKeepDifferentCarriersAndAnonymousChannelsSeparate() {
+        fun anonymous(ch: Int) = ModemPolicy.reading("LTE","","",null,false,-87,"RSRP",now,now,
+            cid=1234,sector=12,channel=ch)!!
+        val rows = listOf(cell(null,"310999",20,false),cell(null,"40499",20,false),
+            anonymous(150),anonymous(150),anonymous(800))
+        val visible = ModemPolicy.merge(rows,now)
+        assertEquals(4,visible.size)
+        assertTrue(visible.all { it.slot == null && it.role == "Neighbor" })
+        assertEquals(2,visible.count { it.plmn.isBlank() })
+    }
+
+    @Test fun newerNeighborStateReplacesCachedServingStateAfterHandover() {
+        val cached = cell(1,"40401",45,stamp=now-20_000)
+        val newer = cell(null,"40401",45,serving=false)
+        val row = ModemPolicy.merge(listOf(cached,newer),now).single()
+        assertEquals("Neighbor",row.role)
+        assertNull(row.slot)
+        assertEquals(now,row.lastSeen)
+    }
+
+    @Test fun anonymousSignalDoesNotMasqueradeAsATower() {
+        val signal = ModemPolicy.reading("LTE","","",null,true,-97,"RSRP",now,now)!!
+        assertEquals("Signal only",signal.role)
+        assertFalse(signal.registered)
+        assertNull(signal.slot)
     }
 }

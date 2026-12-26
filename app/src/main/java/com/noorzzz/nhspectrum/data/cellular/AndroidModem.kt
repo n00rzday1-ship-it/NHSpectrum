@@ -25,7 +25,10 @@ internal class AndroidModem(private val context: Context) {
 
     suspend fun refresh(publish: (List<CellSignal>, String) -> Unit) {
         val base = context.getSystemService(TelephonyManager::class.java)
-        if (base == null || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+        val pm = context.packageManager
+        val hasRadio = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) ||
+            (Build.VERSION.SDK_INT >= 33 && pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS))
+        if (base == null || !hasRadio) {
             publish(emptyList(), "No cellular modem reported")
             return
         }
@@ -53,26 +56,32 @@ internal class AndroidModem(private val context: Context) {
             active.ifEmpty { listOf(Radio(base,null,"")) }
         }
         val label = when {
-            !phone -> "All radios · allow phone access for SIM labels"
+            !phone -> "All radios · SIM labels optional"
             radios.none { it.slot != null } -> "All radios · no visible SIM"
             else -> radios.joinToString("  /  ") { "SIM ${it.slot} ${it.name}".trim() }
         }
         // getAllCellInfo is device-wide, including when no SIM list is available.
         // Do not label cached cells with the default SIM or refresh their timestamps.
-        val cached = withContext(Dispatchers.IO) {
-            val all = runCatching { base.allCellInfo.orEmpty().mapNotNull { convert(it,null) } }.getOrDefault(emptyList())
-            all + radios.flatMap { signalReadings(it) }
+        suspend fun deviceCells() = withContext(Dispatchers.IO) {
+            runCatching { base.allCellInfo.orEmpty().mapNotNull { convert(it,null) } }.getOrDefault(emptyList())
         }
+        val cached = deviceCells() + withContext(Dispatchers.IO) { radios.flatMap { signalReadings(it) } }
         publish(ModemPolicy.merge(cached,System.currentTimeMillis()), "$label · requesting update")
         val replies = coroutineScope {
             radios.map { radio -> async(Dispatchers.IO) { query(radio) } }.awaitAll()
         }
         val updated = replies.flatMap { it.cells }
-        val results = ModemPolicy.merge(cached + updated, System.currentTimeMillis())
+        // When there is no usable default subscription, a callback may be empty
+        // even if the system list was updated while we were waiting for it.
+        val supplemental = if (updated.isEmpty()) deviceCells() else emptyList()
+        val results = ModemPolicy.merge(cached + supplemental + updated, System.currentTimeMillis())
         val status = when {
             updated.isNotEmpty() -> "Modem updated"
             results.any { !it.signalOnly } -> "Recent modem cache"
             results.isNotEmpty() -> "Signal available · cell identity unavailable"
+            android.provider.Settings.Global.getInt(context.contentResolver,
+                android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1 -> "Airplane mode is on"
+            radios.none { it.slot != null } -> "No recent reports. Some phones return no cells without an active SIM."
             else -> "No recent cell data"
         }
         val errors = replies.mapNotNull { it.error }.distinct()
@@ -132,8 +141,14 @@ internal class AndroidModem(private val context: Context) {
                 val bands = if (Build.VERSION.SDK_INT >= 30) runCatching {
                     this.bands.filter { it > 0 }.joinToString { "n$it" }
                 }.getOrDefault("") else ""
-                row(this,"NR 5G",mccString.orEmpty()+mncString.orEmpty(),s.ssRsrp,"SS-RSRP",
-                    nci,tac,pci,nrarfcn,s.ssRsrq,bands)
+                val ss = s.ssRsrp in -160..-1
+                row(this,"NR 5G",mccString.orEmpty()+mncString.orEmpty(),
+                    if (ss) s.ssRsrp else s.csiRsrp, if (ss) "SS-RSRP" else "CSI-RSRP",
+                    nci,tac,pci,nrarfcn,if (ss) s.ssRsrq else s.csiRsrq,bands)
+            }
+            is CellInfoCdma -> with(info.cellIdentity) {
+                row(this,"CDMA",null,info.cellSignalStrength.dbm,"Power",
+                    basestationId.toLong(),systemId,networkId,-1)
             }
             is CellInfoGsm -> with(info.cellIdentity) {
                 row(this,"GSM",mccString.orEmpty()+mncString.orEmpty(),info.cellSignalStrength.dbm,"RSSI",
@@ -163,6 +178,7 @@ internal class AndroidModem(private val context: Context) {
                 val (tech, metric) = when (power) {
                     is CellSignalStrengthNr -> "NR 5G" to "SS-RSRP"
                     is CellSignalStrengthLte -> "LTE" to "RSRP"
+                    is CellSignalStrengthCdma -> "CDMA" to "Power"
                     is CellSignalStrengthGsm -> "GSM" to "RSSI"
                     is CellSignalStrengthWcdma -> "WCDMA" to "RSCP"
                     is CellSignalStrengthTdscdma -> "TD-SCDMA" to "RSCP"

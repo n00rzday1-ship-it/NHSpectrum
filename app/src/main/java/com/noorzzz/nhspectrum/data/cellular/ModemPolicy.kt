@@ -17,31 +17,37 @@ internal object ModemPolicy {
         val code = plmn.takeIf { it.length in 5..6 && it.all(Char::isDigit) }.orEmpty()
         // Some modems redact the neighbor CID and area. A local physical identity
         // plus channel is enough to display a partial, short-lived observation.
+        val levelOnly = signalOnly || (registered && id < 0 && physical < 0)
         val key = when {
-            signalOnly -> "bars:$slot:$tech"
-            id >= 0 -> "$tech:$code:${if (tech == "GSM" || tech == "WCDMA") region else 0}:$id"
-            physical >= 0 && frequency >= 0 -> "partial:$tech:$code:$frequency:$physical"
-            registered -> "serving:$slot:$tech:$code"
+            levelOnly -> "bars:$slot:$tech:$code"
+            tech == "CDMA" && id >= 0 -> "cdma:$region:$physical:$id"
+            id >= 0 && code.isEmpty() -> "$tech:unknown:$region:$id:$physical:$frequency"
+            id >= 0 -> "$tech:$code:${if (tech in setOf("GSM","WCDMA","TD-SCDMA")) region else 0}:$id"
+            physical >= 0 && (frequency >= 0 || registered) -> "partial:$tech:$code:$frequency:$physical"
             else -> return null
         }
         return CellSignal(key, tech, network.trim().take(54), id, region, physical, dbm,
             quality.takeIf { it in -60..30 } ?: Int.MIN_VALUE, band, seen, frequency,
-            registered && !signalOnly, metric, code, slot.takeIf { registered || signalOnly }, signalOnly)
+            registered && !levelOnly, metric, code, slot.takeIf { registered || levelOnly }, levelOnly)
     }
 
     fun merge(rows: List<CellSignal>, now: Long): List<CellSignal> {
         val grouped = rows.filter { MeasurementTime.recent(it.lastSeen, now) }.groupBy { it.id }
         val cells = grouped.values.map { copies ->
-            val best = copies.maxWith(compareBy<CellSignal> { it.registered }.thenBy { it.lastSeen }
+            val best = copies.maxWith(compareBy<CellSignal> { it.lastSeen }.thenBy { it.registered }
                 .thenBy { it.slot != null })
             val knownSlots = copies.mapNotNull { it.slot }.distinct()
-            best.copy(slot = knownSlots.singleOrNull(),
+            best.copy(slot = knownSlots.singleOrNull()?.takeIf { best.registered || best.signalOnly },
                 operator = best.operator.ifBlank { copies.firstOrNull { it.operator.isNotBlank() }?.operator.orEmpty() })
         }
         return cells.filterNot { bars ->
-            bars.signalOnly && cells.any { cell -> cell.registered &&
-                (cell.slot == bars.slot || (cell.slot == null && cell.type == bars.type &&
-                    bars.plmn.isNotEmpty() && cell.plmn == bars.plmn)) }
+            bars.signalOnly && cells.any { cell ->
+                val sameRadio = bars.slot != null && cell.slot == bars.slot
+                val sameNetwork = cell.type == bars.type && bars.plmn.isNotEmpty() &&
+                    cell.plmn == bars.plmn && (cell.slot == null || bars.slot == null)
+                (cell.registered && (sameRadio || sameNetwork)) ||
+                    (cell.signalOnly && sameNetwork && bars.slot == null && cell.slot != null)
+            }
         }.sortedWith(compareByDescending<CellSignal> { it.registered }.thenBy { it.signalOnly }
             .thenByDescending { it.powerDbm })
     }

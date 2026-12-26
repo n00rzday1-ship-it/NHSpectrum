@@ -142,7 +142,11 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
             add("Operator" to s.operator.ifBlank { "Unavailable" })
             add("MCC + MNC" to s.plmn.ifBlank { "Unavailable" })
             add(s.metric to "${s.powerDbm} dBm")
-            if (!s.signalOnly) {
+            if (s.type == "CDMA" && !s.signalOnly) {
+                add("Base station ID" to displayCell(s.cid))
+                add("System ID" to displayCell(s.tac.toLong()))
+                add("Network ID" to displayCell(s.pci.toLong()))
+            } else if (!s.signalOnly) {
                 add("Cell ID" to displayCell(s.cid))
                 add((if (legacy) "LAC" else "TAC") to displayCell(s.tac.toLong()))
                 add(physical to displayCell(s.pci.toLong()))
@@ -151,7 +155,7 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
                     add("Band" to s.band.ifBlank { "Unavailable" })
                     add("RSRQ" to displaySignal(s.rsrq).let { if (it == "Unavailable") it else "$it dB" })
                 }
-            } else add("Source" to "Recent SIM signal · cell identity unavailable")
+            } else add("Source" to "Recent modem signal · identity unavailable")
             add("Last seen" to formatTimestamp(s.lastSeen))
         })
     }
@@ -300,7 +304,7 @@ internal fun CellSummary(cells: List<CellSignal>, enabled: Boolean, running: Boo
                 })
             }
         }
-        Text("Only cells reported by Android appear. Multiple cells may share a tower.",
+        Text("Works without a SIM when Android reports cells. Several cells can share one tower.",
             color = TextDim, fontSize = 12.sp)
     }
 }
