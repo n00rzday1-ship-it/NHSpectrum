@@ -13,7 +13,7 @@ Baseline reviewed on 23 December 2026 — `feat/radio-subsystems-architecture-v1
 | Rendering | Synthetic sweep and golden-angle targets resembled directions. Fixed-pixel arches assumed missing widths and could overflow. | Use strength for radius and label the angle as icon spacing. Reserve directional guidance for the map pin. Plot measured primary peaks, validated widths and updates over time. |
 | GPS and persistence | Hidden map opened at startup. Reusing a snapshot attached persistent identifiers to several locations. Saves serialized the full object on the main thread. | Defer map creation, gate stale GPS, use time-bounded counts, keep writes on a single conflated IO queue and avoid invalid one-vertex LineStrings. |
 | USB | Any first serial driver could receive a command. Device detach had no explicit handler. Oversized frames could leave a valid-looking suffix. | Detect attached devices, require selection, separate serial and protocol state, reset on removal, discard oversized lines through their terminator. |
-| Firmware | Capacity defaulted to a prior board, ZIP inflation was unbounded, and the ROM path used stub-style response sizing and block padding. | Require a known profile and reported capacity, bound decompression and verify CRC and partition layout, require confirmation, use the classic ROM SPI setup, 1 KiB blocks and four-byte status. |
+| Firmware | Capacity defaulted to a prior board, ZIP inflation was unbounded, and the ROM path used stub-style response sizing and block padding. | Read the classic chip signature and JEDEC ID twice before installation, bound decompression and verify CRC and partition layout, require confirmation, use the classic ROM SPI setup, 1 KiB blocks and four-byte status. |
 | Console and guide | Console output stopped following after the line cap. No standalone assistant. | Bounded console, follow switch, built-in answers and optional device-local model. No automated actions. |
 
 ## Dependency and test review
@@ -36,17 +36,18 @@ Use the build, firmware and emulator workflow results for the exact revision bei
 
 There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The map relies on cached tiles when offline. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
 
-### V.0.08 phone and companion checks
+### V.0.09 phone and companion checks
 
 - On a dual-SIM handset, confirm the SIM labels and technology for BSNL and Airtel. Change the default data SIM and check for stale labels. Repeat with a single SIM, without a SIM, with phone permission denied and with location off. Treat missing observations as unavailable. Check that signal-only rows are excluded from route samples.
-- In Radar, tap a paired BLE reading and open Locate my accessory. Check the graph while walking toward and away from your own accessory. Test media volume, mute from either switch, recreation, stale readings and stopping. A power change alone cannot establish physical range.
+- In Radar, tap a paired BLE reading and open Signal beep. Check the graph while walking toward and away from your own accessory. Test media volume, mute from either switch, recreation, stale readings and stopping. A power change alone cannot establish physical range.
+- On a spare, backed-up ESP32 with no HUNTWARE handshake, try Detect ESP32 through a CH340. Test both reset modes, invalid IDs, unsupported boards, unplugging before confirmation and both bundled sizes. Confirm the written image boots and reports its new profile.
 - On a compatible passive ESP32, compare event rows with USB timestamps and the indicated channel. Verify separate counts and peak strength, queue drops, 60-second expiry, stop, unplug and reconnect. Check that simulated events and cumulative counters never create chart marks.
 
 ### Regression checks
 
 - Cold launch with the animation switch on and off. Check Android animation scale and tap to skip. Verify notification permission grant and denial, changing totals and cleanup on pause or background.
 - Pair a personal accessory in Android, check saved versus advertising entries, then disable Bluetooth and enable it again. Confirm readings disappear on power loss. Test a Classic-only headset separately.
-- Select an advertising paired BLE accessory and turn on the cue. Test mute, expired samples, a tab switch, unpairing and returning from the background. An unpaired reading must never offer audio.
+- Select an advertising paired BLE accessory and turn on the cue. Test mute, expired samples, a tab switch, unpairing and returning from the background. Repeat with an unpaired BLE advertisement, a Wi-Fi result, a cell reading and a Remote ID hint. Check that the sound follows the selected reading and stops on expiry.
 - Compare the channel chart with your own router settings. Check a missing center frequency, two overlapping widths and band changes. The chart outlines reported widths only.
 - Test current location after a drag, a denied permission and a disabled provider. Check that a stale fix cannot move the camera. Verify that leaving the foreground ends recording even when automatic scanning resumes.
 

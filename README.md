@@ -4,7 +4,7 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.08](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.08/NHSpectrum-0.08-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.08) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.09](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.09/NHSpectrum-0.09-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.09) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
@@ -24,23 +24,23 @@ This debug-signed preview is for test devices. If Android reports a signing conf
 
 Choose sources under **Settings**. Use **Allow access** to grant precise location and the permissions needed by enabled sources. Android can deny or rate-limit results. If another source needs permission, check **Scan → Allow access**. **Pause** clears live readings and stays in effect across restarts. **Resume** restores automatic foreground scanning. Leaving the app stops scanning and ends route recording. Returning never starts a recording. Stop a connected USB board separately.
 
-Allow notifications to keep an eye on Wi-Fi, BLE, cell and Remote ID totals in the notification shade. NHSpectrum removes the RF monitor when you pause scanning or leave the foreground. Remote ID hints are a subset of BLE. The status icon and notification visibility depend on your phone’s system settings.
+Allow notifications to keep an eye on Wi-Fi, BLE, serving cell and Remote ID totals in the notification shade. NHSpectrum removes the RF monitor when you pause scanning or leave the foreground. Remote ID hints are a subset of BLE. The status icon and notification visibility depend on your phone’s system settings.
 
 **Launch animation** controls the skippable logo intro. Android’s animation setting also controls radar motion. **Settings → Interface font** offers System, Hack Mono and Serif. The HUNTWARE prompt always uses monospace.
 
-### Bluetooth and sound
+### Signal beep and Bluetooth
 
 1. Open **Scan → Bluetooth**. The first list shows accessories already paired in Android. **Find accessories** opens the system Bluetooth screen for discovery and pairing. A saved pairing alone cannot confirm presence.
 2. Check **BLE advertisements** for live readings. Some accessories use only Classic Bluetooth or stop advertising when connected. If the list is empty, check Bluetooth, device location, Nearby devices permission and the Bluetooth switch in NHSpectrum.
-3. In **Radar → BLE**, tap your paired accessory and choose **Locate my accessory**. Move slowly. The graph keeps up to 20 smoothed readings. Faster beeps indicate stronger reception. A wall, your grip or a change in transmit power can also affect reception. Signal strength alone cannot give left or right, or a distance in metres.
-4. Use **Settings → Locator → Test beep** to check media volume. The sound switch there and the switch in the locator share one saved preference. You can follow the graph silently. Sound stops when you close the locator, leave the foreground or go three seconds without a fresh reading.
+3. Tap a reading in **Radar** or open its details in **Scan**. Choose **Signal beep**. The same control works for Wi-Fi, paired and unpaired BLE, cellular readings and Remote ID hints. Only the selected reading plays. Faster beeps mean a stronger measured signal. A paired accessory also shows a graph of up to 20 smoothed readings.
+4. Use **Settings → Locator → Test beep** to check media volume. One saved switch controls all signal sounds. Closing the panel or leaving the foreground stops playback. The sound pauses after 3 seconds without a BLE or Remote ID update, 20 seconds for a cellular reading and 35 seconds for a Wi-Fi scan. The connected access point can also use matching Android link readings. Network scans may update slowly. Signal strength alone cannot give distance or direction.
 5. **Remote ID** shows unverified BLE frame categories, including message packs where supported. No aircraft or operator position is decoded. Wi-Fi Remote ID is unsupported.
 
 ### Checking cell reception with or without a SIM
 
 Tap **Radar → CELL** or **Scan → Cell**. If you upgraded with the source turned off, tap **Enable cellular**. Turn on phone location and grant precise location. The app checks all available radios even without a SIM. Phone permission enables SIM labels and separate requests for each visible active subscription. Without that permission the app still checks the device-wide cell list.
 
-- **Serving** means the modem reports a registered cell. On a dual-SIM phone, look for the SIM 1 and SIM 2 labels when supplied. Open a reading for operator, network code, technology, signal, channel, cell ID and available quality and band information.
+- **Serving** means the modem reports a registered cell. The Radar count and notification show these links only. For example, two serving and nine neighbor readings display as two signal icons on Radar and eleven cell readings in Scan. Neither count measures physical towers. Tap a row to review its source, age, cellular technology, available identifiers and signal quality.
 - **Neighbor** includes other networks when Android supplies them. The phone may withhold identifiers or return no observations with a SIM removed. Several cells can belong to one physical tower.
 - **Signal only** means a recent power measurement without enough identifying information. Android 11 and later can also provide separate SIM signal levels. These readings stay out of cell totals in the notification and route. If the list is empty, check the status for blocked permissions, airplane mode, timeouts or an unavailable modem. Android may give no recent reports even in a covered area.
 
@@ -58,11 +58,19 @@ Tap the spectrum preview on **Radar** to open the full chart. Select a band and 
 
 **Term** opens the HUNTWARE diagnostics console. Type `whoami`, `uname -a`, `date`, `uptime` or `lsusb` for local information. Use the arrow keys or on-screen arrows to edit a previous command. `history` shows up to 32 commands from this visit. `clear` resets the history and output. The prompt accepts only listed commands and has no system shell access.
 
-Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Choose **Connect** for a single serial port or select one in **Hardware**. Allow Android’s USB prompt and wait for the firmware profile. A serial driver alone cannot confirm the board model.
+Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Choose **Connect** for a single serial port or select one in **Hardware**. Allow Android’s USB prompt. If you see **USB open · setup needed**, follow the first installation steps below. A CH340 serial driver cannot identify the actual microcontroller.
 
 - `/wifi` and `/ble` summarize local phone diagnostics. `/alerts` reads deauthentication and disassociation counters from compatible passive firmware. A management event by itself does not establish an attack.
 - The built-in lab commands on supported firmware produce clearly labelled synthetic events. The diagnostics-only build keeps its radios off.
-- `/firmware` opens the same review flow as **Firmware**. Back up your board independently first. Use only a trusted, matching WROOM-32 ZIP with `bootloader.bin`, `partitions.bin` and `firmware.bin`. After confirmation, the installer erases the affected sectors and checks the bytes written. Read the [update limits](docs/HARDWARE_PROTOCOL_V1.md) before connecting a board.
+- `/firmware` opens the firmware manager. Existing HUNTWARE commands such as `self-test` require a successful firmware handshake.
+
+### First installation on a classic ESP32 development board
+
+1. Back up the device separately. Use a compatible, unprotected classic ESP32 with 2 or 4 MiB of flash and a stable USB data connection. The app cannot back up or recover a damaged installation. Never assume a board model from its USB adapter.
+2. Choose **Term → Firmware → Detect ESP32**. This restarts the board and checks the ROM chip signature and flash ID. Detection does not erase flash. The existing firmware does not need to speak HUNTWARE.
+3. If automatic reset fails, enable **Manual BOOT**, hold **BOOT**, tap **EN**, release **BOOT**, then tap **Detect ESP32**. Keep the connection open. Press **EN** if you cancel while in download mode.
+4. Choose **Review built-in HUNTWARE** in the published APK for the detected size. Alternatively select a trusted ZIP for the same board containing `bootloader.bin`, `partitions.bin` and `firmware.bin`. Review the [update limits](docs/HARDWARE_PROTOCOL_V1.md). **Erase sectors and install** replaces the bootloader, partition table and application. Existing data may become inaccessible. Keep USB connected through verification and restart.
+5. Check that HUNTWARE reports its profile after reboot. A verified transfer alone cannot confirm a successful boot. If needed, press **EN** and reconnect.
 
 ### Reading the ESP32 waterfall
 
@@ -95,7 +103,7 @@ After a successful Android build on `main`, set `version` in [the preview notes]
 
 ### Firmware
 
-The [firmware workflow](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/firmware-wroom.yml) builds separate WROOM-32 packages for each capacity. The diagnostics variant runs with radios off. Android updates require a matching profile, supported capacity, a trusted package and explicit confirmation. No backup, full-chip erase or automatic recovery is available in the app.
+The [firmware workflow](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/firmware-wroom.yml) also produces standalone packages. For the same built-in first-install packages as the preview, install PlatformIO and run `python tools/bundle_companion.py` before Gradle. The 4 MiB phone build uses a factory app partition so a previously selected OTA slot cannot redirect the boot. The CI build checks both ZIPs inside the final debug APK. A plain Gradle build without these assets supports importing a local ZIP.
 
 ## Engineering notes
 

@@ -1,26 +1,26 @@
 ---
-version: 0.08
-build_run: 51974528558
+version: 0.09
+build_run: 52082486109
 ---
 
-**NHSpectrum V.0.08 · Created by Noorzzz**
+**NHSpectrum V.0.09 · Created by Noorzzz**
 
-## Cell reception with or without a SIM
+## Listen to a selected signal
 
-- Open **Radar → CELL** or **Scan → Cell** and allow precise location. Enable cellular if you turned it off in a previous version. The app reads recent Android reports across all radios even with no active subscription. With phone permission it also requests updates for each active SIM.
-- Check serving cells, neighbors and signal-only readings separately. Tap a reading to see the operator, technology, power, age and available network identifiers. Missing values stay unavailable. Signal-only readings are excluded from route and notification cell totals.
-- Networks are unrestricted by carrier. Android can limit updates or return no cells, particularly with no SIM. One tower may host multiple cells. An empty result cannot establish that the area has no coverage.
+Choose a reading on **Radar** or open its details in **Scan**, then tap **Signal beep**. This works for Wi-Fi scans, paired and unpaired BLE, serving and neighboring cells, signal-only readings and Remote ID hints. Wi-Fi association is optional. The app can use the current link signal when its access point matches. Only one reading sounds at a time.
 
-## Locate a paired BLE accessory
+Faster beeps mean stronger reception. Android can delay scans. Audio pauses on expiry and stops on close or background. Use **Settings → Locator** for mute and **Test beep**. Signal strength alone cannot determine range or direction.
 
-Tap your own advertising accessory on **Radar → BLE** and choose **Locate my accessory**. A graph shows up to 20 recent readings. Beeps speed up with stronger reception and stop after three seconds without a new reading. Mute in the dialog or use **Settings → Locator** to set the preference and test media volume. The radar uses signal strength for radius. Icon angles leave space between readings. Physical direction and distance cannot be determined from these measurements.
+## Read the cellular count
 
-## ESP32 event history
+Radar and the notification now count serving links. **Scan → Cell** keeps neighbors and signal-only readings available. Two serving and nine neighbors give two icons on Radar. Physical tower count and location remain unknown.
 
-Open **Hardware → Deauth waterfall** with a compatible HUNTWARE passive companion. The chart groups received frames by channel and by second for one minute. Red marks deauthentication and amber marks disassociation. Brightness indicates count and blue shows peak strength. Tap to inspect a mark. The ESP32 listens to one channel at a time. The chart excludes lab simulations and cannot measure continuous SDR power or confirm an attack.
+## Install HUNTWARE over USB
 
-## Verification and upcoming checks
+Connect a compatible classic ESP32 board in **Term**. Open **Firmware → Detect ESP32**. Detection restarts the board and checks the ROM and flash ID. No previous HUNTWARE installation is required. Detection does not erase flash.
 
-54 unit tests passed. Android lint, APK assembly and signature verification succeeded. [Android 10 and 15 emulator checks](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/51974528593) passed 9 tests per device. The radio panels use test fixtures in these checks.
+If auto-reset fails, turn on **Manual BOOT**, hold BOOT, tap EN, release BOOT and retry detection. For a recognized 2 or 4 MiB chip, choose **Review built-in HUNTWARE** or a trusted matching ZIP. Only proceed after a separate backup. Installing replaces bootloader, partition and app sectors. Keep USB power stable throughout. Other ESP families and protected chips are unsupported.
 
-Physical validation remains open for different phone modems with zero, one and two SIMs, BLE audio and reception, and live USB events on WROOM-32 and S3 hardware. This preview uses the existing passive firmware protocol.
+## Checks and remaining work
+
+60 unit tests passed. The build checked both included firmware packages, Android lint and the APK signature. [Android 10 and 15 emulators](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/52082486110) passed 11 tests each. Radio and ROM tests use local fixtures. Playback, live modem reception and a full USB install and restart on physical hardware still need validation.

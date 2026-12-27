@@ -20,7 +20,9 @@ An illustrative diagnostics response follows.
 
 ## Updates
 
-The Android updater is limited to recognized classic ESP32-WROOM-32 profiles reporting 2 MiB or 4 MiB flash. A profile is a build target. Verify the physical module and flash capacity independently. The S3 and unknown or older firmware without capacity are blocked.
+The in-app installer can start from USB serial with no HUNTWARE profile. It checks the classic ESP32 ROM signature, rejects board protection indicators and requires consistent JEDEC IDs with a 2 or 4 MiB capacity. It repeats the check on the same USB session immediately before writing. These checks do not identify the board layout, prove firmware authenticity or provide a backup. Use only a compatible ESP32 development board. ESP32-S3 and other chip families are unsupported.
+
+Automatic reset uses DTR/RTS. For manual entry, hold BOOT, tap EN, then release BOOT before detection. The board can stay in the ROM downloader after the manual check. Press EN if cancelling. The bundled images use a factory app at 0x10000. A trusted custom package must fit this layout. Do not assume support for arbitrary flash layouts or individual binary files.
 
 Use only approved packages for that exact target. The ZIP must contain a bootloader, partition table and application image. The client bounds input, checks entries, reported capacity, image headers, chip ID, flash layout and application slot. The user must confirm sector erasure before the client can write. A checksum confirms transferred bytes only. It cannot prove a trusted source or a successful application boot.
 
