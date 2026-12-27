@@ -71,3 +71,6 @@ data class ScanSnapshot(
     val cell: List<CellSignal> = emptyList(),
     val drones: List<DroneSignal> = emptyList()
 )
+
+/** The Cell view keeps every observation. Only current serving links belong on Radar. */
+internal fun List<CellSignal>.servingLinks() = filter { it.registered && !it.signalOnly }

@@ -2,6 +2,7 @@ package com.noorzzz.nhspectrum.data.cellular
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.noorzzz.nhspectrum.data.models.servingLinks
 
 class ModemPolicyTest {
     private val now = 200_000L
@@ -72,5 +73,13 @@ class ModemPolicyTest {
         assertEquals("Signal only",signal.role)
         assertFalse(signal.registered)
         assertNull(signal.slot)
+    }
+
+    @Test fun twoServingAndNineNeighborsOnlyPlotTwoLinks() {
+        val serving = listOf(cell(1,"40401",111),cell(2,"40402",222))
+        val neighbors = List(9) { cell(null,"40403",it.toLong(),false) }
+        assertEquals(serving,(serving+neighbors).servingLinks())
+        assertTrue(neighbors.servingLinks().isEmpty())
+        assertTrue(listOf(cell(2,"40402",-1,signal=true)).servingLinks().isEmpty())
     }
 }

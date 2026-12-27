@@ -49,10 +49,10 @@
     <string name="auto_scan">المسح عند فتح التطبيق</string>
     <string name="show_intro">حركة بدء التشغيل</string>
     <string name="current_location">الموقع الحالي</string>
-    <string name="paired_audio">صفير عند اختيار جهاز BLE مقترن</string>
+    <string name="paired_audio">تنبيهات صوتية لجميع الإشارات</string>
     <string name="sources_note">يستأنف المسح عند العودة ما لم توقفه مؤقتًا. يتوقف تسجيل المسار عند مغادرة التطبيق.</string>
     <string name="wifi_spectrum">طيف واي فاي</string>
     <string name="interface_font">خط الواجهة</string>
     <string name="settings_disclaimer_text">افحص بإذن فقط. قوة الإشارة لا تحدد موقع الجهاز. مؤشرات Remote ID غير مؤكدة.\n\nيمثل الخط مسافة مستقيمة وقد يخطئ GPS. توقف بأمان قبل لمس الشاشة.\n\nيستقبل OpenStreetMap المنطقة المعروضة. احم ملفات المسار ذات الإحداثيات الدقيقة والتقارير. تثبيت البرامج الثابتة قد يمسح البيانات أو يعطل اللوحة.</string>
-    <string name="locator_note">اختر ملحق BLE المقترن في الرادار واضغط Locate my accessory. تزداد سرعة الصفارات مع قوة الإشارة. استخدم مستوى صوت الوسائط.</string>
+    <string name="locator_note">اختر قراءة من الرادار أو المسح واضغط Signal beep. استخدم مستوى صوت الوسائط.</string>
 </resources>

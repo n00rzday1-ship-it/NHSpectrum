@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -105,7 +106,7 @@ fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean, enableCell
     }
 
     LaunchedEffect(running) { if (!running) selected = null }
-    selected?.let { key -> RadioDetails(snapshot, key) { selected = null } }
+    selected?.let { key -> RadioDetails(snapshot, key, config.pairedAudio, { viewModel.configure(config.copy(pairedAudio = it)) }) { selected = null } }
 }
 
 private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.firstOrNull()) {
@@ -170,7 +171,12 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
 }
 
 @Composable
-internal fun RadioDetails(snapshot: ScanSnapshot, key: String, close: () -> Unit) {
+internal fun RadioDetails(snapshot: ScanSnapshot, key: String, sound: Boolean, toggle: (Boolean) -> Unit, close: () -> Unit) {
+    var locate by remember(key) { mutableStateOf(false) }
+    if (locate) {
+        SignalPanel(snapshot,key,sound,toggle) { locate = false }
+        return
+    }
     val detail = remember(snapshot, key) { details(snapshot, key) }
     LaunchedEffect(detail == null) { if (detail == null) close() }
     if (detail != null) {
@@ -188,6 +194,9 @@ internal fun RadioDetails(snapshot: ScanSnapshot, key: String, close: () -> Unit
                     }
                 }
             } },
+            dismissButton = {
+                Button(onClick = { locate = true }) { Text("Signal beep") }
+            },
             confirmButton = { TextButton(onClick = close) { Text("CLOSE", color = Accent) } })
     }
 }
@@ -304,7 +313,7 @@ internal fun CellSummary(cells: List<CellSignal>, enabled: Boolean, running: Boo
                 })
             }
         }
-        Text("Works without a SIM when Android reports cells. Several cells can share one tower.",
+        Text("Radar shows serving cells only. Scan includes neighbors even without a SIM when reported. Tower count and positions are unknown.",
             color = TextDim, fontSize = 12.sp)
     }
 }

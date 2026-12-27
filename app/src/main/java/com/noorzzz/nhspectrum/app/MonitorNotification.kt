@@ -38,7 +38,7 @@ internal class MonitorNotification(private val context: Context) {
                         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
                     notifications.areNotificationsEnabled()) {
                     val counts = snapshot.value.run {
-                        "Wi-Fi ${wifi.size}  ·  BLE ${ble.size}  ·  Cell ${cell.count { !it.signalOnly }}  ·  ID ${drones.size}"
+                        "Wi-Fi ${wifi.size}  ·  BLE ${ble.size}  ·  Serving ${cell.count { it.registered && !it.signalOnly }}  ·  ID ${drones.size}"
                     }
                     if (counts != previous || age >= 12) {
                         val notification = Notification.Builder(context, channelId)

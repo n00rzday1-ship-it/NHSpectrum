@@ -8,6 +8,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.noorzzz.nhspectrum.data.cellular.ModemPolicy
 import com.noorzzz.nhspectrum.data.models.BleSignal
+import com.noorzzz.nhspectrum.data.models.ScanSnapshot
+import com.noorzzz.nhspectrum.data.models.WifiSignal
+import com.noorzzz.nhspectrum.ui.screens.RadioDetails
 import com.noorzzz.nhspectrum.hardware.EventWaterfall
 import com.noorzzz.nhspectrum.ui.screens.AccessoryLocator
 import com.noorzzz.nhspectrum.ui.screens.CellSummary
@@ -64,5 +67,34 @@ class RadioPanelsTest {
         ui.onNodeWithText("-68 dBm").assertExists()
         ui.onNodeWithText("Stop locating").performClick()
         ui.onNodeWithText("My watch").assertDoesNotExist()
+    }
+
+    @Test fun wifiDetailsExposeBeepAndPauseOnExpiredSamples() {
+        val ap = WifiSignal("test","Home","aa:bb:cc:dd:ee:01",-68,5180,36,"5 GHz","WPA2",lastSeen=1)
+        ui.setContent {
+            NHSpectrumTheme { RadioDetails(ScanSnapshot(wifi=listOf(ap)),"wtest",true,{}) {} }
+        }
+        ui.onNodeWithText("Signal beep").performClick()
+        ui.onNodeWithText("Sound paused.",substring=true).assertExists()
+        ui.onNodeWithText("Test beep").performScrollTo().assertHasClickAction()
+        ui.onNodeWithText("Stop listening").performClick()
+        ui.onNodeWithText("Signal beep").assertExists()
+    }
+
+    @Test fun unpairedBleCellAndRemoteIdHaveTheSameSoundControl() {
+        val now = System.currentTimeMillis()
+        val cell = ModemPolicy.reading("LTE","Example","40499",1,true,-91,"RSRP",now,now,cid=7)!!
+        val snapshot = ScanSnapshot(
+            ble=listOf(BleSignal("one","BLE test","",-65,lastSeen=now)),
+            cell=listOf(cell),
+            drones=listOf(com.noorzzz.nhspectrum.data.models.DroneSignal("rid","Remote ID",-58,now)))
+        var key by mutableStateOf("bone")
+        ui.setContent { NHSpectrumTheme { RadioDetails(snapshot,key,false,{}) {} } }
+        for (entry in listOf("bone","c"+cell.id,"drid")) {
+            ui.runOnIdle { key = entry }
+            ui.onNodeWithText("Signal beep").performClick()
+            ui.onNodeWithText("Signal beeps").assertExists()
+            ui.onNodeWithText("Stop listening").performClick()
+        }
     }
 }

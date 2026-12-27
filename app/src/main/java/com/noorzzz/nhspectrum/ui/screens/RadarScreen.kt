@@ -97,7 +97,7 @@ internal fun RadioGlyph(kind: RadioIcon, color: Color, modifier: Modifier = Modi
     }
     val glyph = when (kind) {
         RadioIcon.WIFI -> Icons.Outlined.Wifi
-        RadioIcon.CELL -> Icons.Outlined.CellTower
+        RadioIcon.CELL -> Icons.Outlined.SignalCellularAlt
         RadioIcon.HEART -> Icons.Outlined.MonitorHeart
         RadioIcon.FITNESS -> Icons.Outlined.FitnessCenter
         RadioIcon.THERMOMETER -> Icons.Outlined.Thermostat
@@ -123,7 +123,7 @@ private fun ScanSnapshot.readings() = buildList {
         "${it.band} · CH ${it.channel.takeIf { n -> n > 0 } ?: "—"} · ${it.security}", RadioIcon.WIFI, it.rssi, it.lastSeen)) }
     ble.sortedByDescending { it.paired }.forEach { add(Reading(1, "b"+it.id, it.name.ifBlank { "Bluetooth LE" },
         "${if (it.paired) "Paired BLE" else "BLE"} · ${it.serviceUuids.size} advertised services", bleIcon(it.serviceUuids), it.rssi, it.lastSeen)) }
-    cell.forEach { add(Reading(2, "c"+it.id, it.heading,
+    cell.servingLinks().forEach { add(Reading(2, "c"+it.id, it.heading,
         "${it.role} · ${it.metric}", RadioIcon.CELL, it.powerDbm, it.lastSeen)) }
     drones.forEach { add(Reading(3, "d"+it.id, it.model, "Remote ID hint · unverified BLE subset",
         RadioIcon.DRONE, it.rssi, it.lastSeen)) }
@@ -191,6 +191,11 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 }
                 ScanButton(vm, start)
             }
+            if (config.cellular && (filter == 2 || filter < 0) && snapshot.cell.isNotEmpty()) {
+                Text("CELL · ${snapshot.cell.servingLinks().size} serving · ${snapshot.cell.count { !it.signalOnly && !it.registered }} neighbors in Scan",
+                    color = CellColor, fontSize = 12.sp)
+                Text("The phone reports cell signals. Physical tower count is unknown.", color = TextDim, fontSize = 11.sp)
+            }
             if (filter == 2) {
                 CellSummary(snapshot.cell, config.cellular, running, cell, enableCell)
             }
@@ -225,20 +230,14 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                         }
                     }
                 }
-                if (showDetails) RadioDetails(snapshot, selected.key) { showDetails = false }
-                val accessory = snapshot.ble.find { it.paired && "b" + it.id == selected.key }
-                if (accessory != null) {
-                    Button(onClick = { locating = accessory.id }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.Bluetooth, null, Modifier.size(19.dp))
-                        Text("  Locate my accessory")
-                    }
-                    if (locating == accessory.id) {
-                        AccessoryLocator(accessory, config.pairedAudio,
-                            toggleAudio = { vm.configure(config.copy(pairedAudio = it)) },
-                            close = { locating = null })
-                    }
-                } else if (selected.group == 1) {
-                    Text("Locate is available for your paired BLE accessories.", color = TextDim, fontSize = 12.sp)
+                if (showDetails) RadioDetails(snapshot, selected.key, config.pairedAudio, { vm.configure(config.copy(pairedAudio = it)) }) { showDetails = false }
+                Button(onClick = { locating = selected.key }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.VolumeUp,null,Modifier.size(19.dp))
+                    Text("Signal beep",modifier = Modifier.padding(start = 8.dp))
+                }
+                if (locating == selected.key) {
+                    SignalPanel(snapshot,selected.key,config.pairedAudio,
+                        { vm.configure(config.copy(pairedAudio = it)) }) { locating = null }
                 }
             }
             if (pages > 1) Row(verticalAlignment = Alignment.CenterVertically) {

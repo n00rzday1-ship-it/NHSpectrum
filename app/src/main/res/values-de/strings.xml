@@ -49,10 +49,10 @@
     <string name="auto_scan">Bei geöffneter App scannen</string>
     <string name="show_intro">Startanimation</string>
     <string name="current_location">Aktueller Standort</string>
-    <string name="paired_audio">Signalton für ausgewähltes gekoppeltes BLE-Gerät</string>
+    <string name="paired_audio">Signaltöne für alle Funkarten</string>
     <string name="sources_note">Der Scan läuft bei Rückkehr weiter, außer nach einer Pause. Beim Verlassen endet die Routenaufzeichnung.</string>
     <string name="wifi_spectrum">WLAN-Spektrum</string>
     <string name="interface_font">SCHRIFTART</string>
     <string name="settings_disclaimer_text">Nur mit Erlaubnis scannen. Die Signalstärke liefert keinen Gerätestandort. Remote-ID-Hinweise sind unbestätigt.\n\nDie Linie zeigt die Luftlinie. GPS kann abweichen. Vor der Bedienung sicher anhalten.\n\nOpenStreetMap erhält den Kartenausschnitt. Berichte und Routen mit genauen Koordinaten privat halten. Firmware-Updates können Daten löschen oder das Board unbrauchbar machen.</string>
-    <string name="locator_note">Wähle ein gekoppeltes BLE-Gerät auf dem Radar und tippe auf Locate my accessory. Ein stärkeres Signal erzeugt schnellere Töne. Stelle die Medienlautstärke ein.</string>
+    <string name="locator_note">Messung in Radar oder Scan wählen und Signal beep antippen. Medienlautstärke verwenden.</string>
 </resources>

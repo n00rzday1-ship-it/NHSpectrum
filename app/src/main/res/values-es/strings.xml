@@ -49,10 +49,10 @@
     <string name="auto_scan">Escanear con la aplicación abierta</string>
     <string name="show_intro">Animación inicial</string>
     <string name="current_location">Ubicación actual</string>
-    <string name="paired_audio">Pitido para el accesorio BLE vinculado seleccionado</string>
+    <string name="paired_audio">Pitidos para todas las señales</string>
     <string name="sources_note">Al volver, el escaneo continúa salvo si lo pausas. Al salir se detiene la grabación de la ruta.</string>
     <string name="wifi_spectrum">Espectro Wi-Fi</string>
     <string name="interface_font">TIPOGRAFÍA</string>
     <string name="settings_disclaimer_text">Escanea solo con autorización. La intensidad no determina la ubicación de un dispositivo. Los indicios de Remote ID no están verificados.\n\nEl pin indica una línea recta. El GPS puede fallar. Detente en un lugar seguro antes de tocar la pantalla.\n\nOpenStreetMap recibe la zona del mapa consultada. Protege los informes y las rutas con coordenadas precisas. Instalar firmware puede borrar datos o inutilizar la placa.</string>
-    <string name="locator_note">Selecciona un accesorio BLE vinculado en Radar y toca Locate my accessory. Los pitidos siguen la intensidad de la señal. Usa el volumen multimedia.</string>
+    <string name="locator_note">Selecciona una lectura en Radar o Scan y pulsa Signal beep. Usa el volumen multimedia.</string>
 </resources>

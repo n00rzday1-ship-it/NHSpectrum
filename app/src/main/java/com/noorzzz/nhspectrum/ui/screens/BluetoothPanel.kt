@@ -98,28 +98,28 @@ internal fun BluetoothPanel(enabled: Boolean) {
 }
 
 @Composable
-private fun AccessoryCue(sample: BleSignal) {
+private fun SignalCue(id: String, level: Int, seen: Long, limit: Long, cellular: Boolean = false) {
     // A new signal must not restart the cadence. Release audio on deselection or pause.
-    val current by rememberUpdatedState(sample)
+    val current by rememberUpdatedState(level)
+    val measured by rememberUpdatedState(seen)
     val phase by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    var message by remember(sample.id) { mutableStateOf("Waiting for a fresh advertisement") }
-    LaunchedEffect(sample.id, phase) {
+    var message by remember(id) { mutableStateOf("Waiting for a reading") }
+    LaunchedEffect(id, phase) {
         if (phase != Lifecycle.State.RESUMED) return@LaunchedEffect
-        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 28) }.getOrNull()
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 65) }.getOrNull()
         if (tone == null) {
             message = "Audio unavailable"
             return@LaunchedEffect
         }
         try {
             while (isActive) {
-                val interval = pairedCueInterval(current, System.currentTimeMillis())
-                if (interval == null) {
-                    message = "Sound paused · waiting for a fresh BLE reading"
+                if (!MeasurementTime.recent(measured, System.currentTimeMillis(),limit)) {
+                    message = "Sound paused · waiting for a new reading"
                     delay(250)
                 } else {
                     message = if (tone.startTone(ToneGenerator.TONE_PROP_BEEP, 65))
-                        "Paired · stronger signal gives faster beeps" else "Check media volume"
-                    delay(interval)
+                        "Stronger signal gives faster beeps" else "Check media volume"
+                    delay(signalPeriod(current,cellular))
                 }
             }
         } finally {
@@ -175,12 +175,12 @@ internal fun AccessoryLocator(sample: BleSignal, sound: Boolean, toggleAudio: (B
                         }
                     }
                     Text("Smoothed strength · last ${reading.levels.size} readings", color = TextDim, fontSize = 12.sp)
-                    if (sound) AccessoryCue(sample.copy(rssi = reading.power))
+                    if (sound) SignalCue(sample.id,reading.power,reading.time,3000)
                 } else {
                     Text("Waiting for a fresh BLE signal. Sound is paused.", color = WarningColor)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Locator beeps", color = TextPrimary, modifier = Modifier.weight(1f))
+                    Text("Signal beeps", color = TextPrimary, modifier = Modifier.weight(1f))
                     Switch(checked = sound, onCheckedChange = toggleAudio)
                 }
                 Text("Move slowly. Walls and the way you hold the phone can change signal strength. Distance and direction are unavailable.",
@@ -195,7 +195,7 @@ internal fun TestBeep() {
     val context = LocalContext.current
     LaunchedEffect(playing) {
         if (playing) {
-            val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC,28) }.getOrNull()
+            val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC,65) }.getOrNull()
             try {
                 if (tone?.startTone(ToneGenerator.TONE_PROP_BEEP,100) != true)
                     Toast.makeText(context, "Audio unavailable", Toast.LENGTH_SHORT).show()
@@ -207,4 +207,75 @@ internal fun TestBeep() {
         }
     }
     TextButton(enabled = !playing, onClick = { playing = true }) { Text("Test beep") }
+}
+
+@Composable
+@Suppress("DEPRECATION")
+internal fun SignalPanel(snapshot: ScanSnapshot, key: String, sound: Boolean,
+    toggleAudio: (Boolean) -> Unit, close: () -> Unit) {
+    val selected = snapshot.levelFor(key)
+    if (selected == null) {
+        LaunchedEffect(key) { close() }
+        return
+    }
+    val paired = snapshot.ble.find { it.paired && key == "b" + it.id }
+    if (paired != null) {
+        AccessoryLocator(paired, sound, toggleAudio, close)
+        return
+    }
+    val context = LocalContext.current
+    val phase by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val target = snapshot.wifi.find { key == "w" + it.id }?.bssid
+    var link by remember(key) { mutableStateOf<SignalLevel?>(null) }
+    var now by remember(key) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(key,target,phase) {
+        link = null
+        if (phase != Lifecycle.State.RESUMED) return@LaunchedEffect
+        val wifi = if (target != null) context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) else null
+        while (isActive) {
+            val power = if (target == null) null else withContext(Dispatchers.IO) {
+                runCatching {
+                    val info = wifi?.connectionInfo
+                    if (info != null && info.networkId >= 0 &&
+                        info.supplicantState == android.net.wifi.SupplicantState.COMPLETED)
+                        connectedPower(target,info.bssid,info.rssi) else null
+                }.getOrNull()
+            }
+            now = System.currentTimeMillis()
+            link = power?.let { selected.copy(source="Connected Wi-Fi",power=it,time=now,lifetime=1800) }
+            delay(800)
+        }
+    }
+    val value = link ?: selected
+    val age = (now - value.time).coerceAtLeast(0)
+    val fresh = value.fresh(maxOf(now,System.currentTimeMillis()))
+    val color = when (key.first()) {
+        'c' -> CellColor
+        'b' -> BleColor
+        'd' -> DroneColor
+        else -> WifiColor
+    }
+    AlertDialog(onDismissRequest = close, containerColor = Panel,
+        title = { Text(value.title, color = color, maxLines = 2) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${value.source} · ${age/1000}s ago", color = TextDim)
+                if (fresh) {
+                    Text("${value.power} dBm", color = TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    val floor = if (value.cellular) -135 else -110
+                    LinearProgressIndicator(progress = { ((value.power-floor)/70f).coerceIn(0f,1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp), color = color)
+                    if (sound) SignalCue(key,value.power,value.time,value.lifetime,value.cellular)
+                } else {
+                    Text("Sound paused. Waiting for a new reading.", color = WarningColor)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Signal beeps",color = TextPrimary,modifier = Modifier.weight(1f))
+                    Switch(checked = sound,onCheckedChange = toggleAudio)
+                }
+                if (sound) TestBeep()
+                Text("Use media volume. Beeps follow the latest signal measurement. Android may delay updates. Distance and direction are unavailable.",
+                    color = TextDim,fontSize = 13.sp)
+            }
+        }, confirmButton = { TextButton(onClick = close) { Text("Stop listening") } })
 }

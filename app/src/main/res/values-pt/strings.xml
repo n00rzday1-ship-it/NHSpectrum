@@ -49,10 +49,10 @@
     <string name="auto_scan">Pesquisar com o app aberto</string>
     <string name="show_intro">Animação inicial</string>
     <string name="current_location">Localização atual</string>
-    <string name="paired_audio">Bipe para o acessório BLE pareado selecionado</string>
+    <string name="paired_audio">Bipes para todos os sinais</string>
     <string name="sources_note">Ao voltar, a pesquisa continua se você não a pausou. Sair do app encerra a gravação da rota.</string>
     <string name="wifi_spectrum">Espectro Wi-Fi</string>
     <string name="interface_font">FONTE</string>
     <string name="settings_disclaimer_text">Faça a varredura somente com autorização. O sinal não determina a posição de um aparelho. Indícios de Remote ID não são verificados.\n\nA linha é direta e o GPS pode falhar. Pare em segurança antes de usar a tela.\n\nO OpenStreetMap recebe a área consultada. Proteja diagnósticos e rotas com coordenadas precisas. Instalar firmware pode apagar dados ou inutilizar a placa.</string>
-    <string name="locator_note">Selecione um acessório BLE pareado no radar e toque em Locate my accessory. Sinais mais fortes geram bipes mais rápidos. Use o volume de mídia.</string>
+    <string name="locator_note">Escolha uma leitura no Radar ou Scan e toque em Signal beep. Use o volume de mídia.</string>
 </resources>

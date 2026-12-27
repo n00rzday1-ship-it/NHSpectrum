@@ -27,4 +27,30 @@ class AccessoryMeterTest {
         val other = owner.copy(id="other",lastSeen=21000)
         assertEquals(1,AccessoryMeter.update(history,other,21000)!!.levels.size)
     }
+
+    @Test fun onlyAssociatedWifiGetsLiveCues() {
+        val ap = "aa:bb:cc:dd:ee:01"
+        assertEquals(-54,connectedPower(ap,ap.uppercase(),-54))
+        assertNull(connectedPower(ap,"aa:bb:cc:dd:ee:02",-46))
+        assertNull(connectedPower(ap,null,-48))
+        assertNull(connectedPower(ap,ap,-127))
+        assertNull(connectedPower("02:00:00:00:00:00","02:00:00:00:00:00",-55))
+        assertTrue(signalPeriod(-49) < signalPeriod(-78))
+    }
+
+    @Test fun signalSoundCoversAllTypesAndExpiresEvenIfTheRowIsCached() {
+        val data = ScanSnapshot(
+            wifi=listOf(WifiSignal("1","Home","",-58,2412,1,"2.4","",lastSeen=1000)),
+            ble=listOf(owner.copy(paired=false,lastSeen=1000)),
+            cell=listOf(CellSignal("1","LTE","",1,2,3,-96,-11,lastSeen=1000)),
+            drones=listOf(DroneSignal("1","Hint",-61,1000)))
+        for (key in listOf("w1","bmine","c1","d1")) {
+            val level = data.levelFor(key)!!
+            assertTrue(level.fresh(1100))
+            assertFalse(level.fresh(999))
+            assertFalse(level.fresh(1001 + level.lifetime))
+        }
+        assertNull(data.levelFor("bother"))
+        assertTrue(signalPeriod(-88,true) < signalPeriod(-113,true))
+    }
 }

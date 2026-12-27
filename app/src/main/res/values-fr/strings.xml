@@ -49,10 +49,10 @@
     <string name="auto_scan">Analyser quand l’application est ouverte</string>
     <string name="show_intro">Animation de démarrage</string>
     <string name="current_location">Position actuelle</string>
-    <string name="paired_audio">Bip pour l’accessoire BLE appairé sélectionné</string>
+    <string name="paired_audio">Bips pour tous les signaux</string>
     <string name="sources_note">L’analyse reprend à votre retour sauf si vous la suspendez. Quitter l’application arrête le suivi du trajet.</string>
     <string name="wifi_spectrum">Spectre Wi-Fi</string>
     <string name="interface_font">POLICE</string>
     <string name="settings_disclaimer_text">Analyse uniquement autorisée. Le signal ne situe pas un appareil. Les indices Remote ID ne sont pas vérifiés.\n\nLa ligne est directe. Le GPS peut dériver. Arrêtez-vous en sécurité avant de toucher l’écran.\n\nOpenStreetMap reçoit la zone consultée. Protégez les diagnostics et trajets contenant les coordonnées précises. Installer un micrologiciel peut effacer les données ou rendre la carte inutilisable.</string>
-    <string name="locator_note">Sélectionnez un accessoire BLE appairé sur le radar, puis Locate my accessory. Un signal plus fort accélère les bips. Réglez le volume multimédia.</string>
+    <string name="locator_note">Sélectionnez une mesure dans Radar ou Scan puis Signal beep. Réglez le volume multimédia.</string>
 </resources>
