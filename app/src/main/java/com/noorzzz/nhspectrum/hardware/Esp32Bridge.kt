@@ -53,6 +53,7 @@ class Esp32Bridge(private val context: Context) {
     val linkId get() = generation
     @Volatile private var pending: UsbDevice? = null
     @Volatile private var flashing = false
+    @Volatile private var heldLoader: Esp32RomFlasher? = null
     private val writer = Executors.newSingleThreadExecutor()
     private var eventsRegistered = false
     private val deviceEvents = object : BroadcastReceiver() {
@@ -257,10 +258,10 @@ class Esp32Bridge(private val context: Context) {
     fun send(command: String): Boolean {
         val session = generation
         val output = port ?: return false
-        if (!_isConnected.value || flashing || command.any { it == '\r' || it == '\n' }) return false
+        if (!_isConnected.value || flashing || heldLoader != null || command.any { it == '\r' || it == '\n' }) return false
         return runCatching {
             writer.execute {
-                if (session == generation && output === port && !flashing) {
+                if (session == generation && output === port && !flashing && heldLoader == null) {
                     try { output.write((command.trim() + "\n").toByteArray(), 1500) }
                     catch (_: Exception) { _incoming.tryEmit("USB serial write failed") }
                 }
@@ -277,15 +278,20 @@ class Esp32Bridge(private val context: Context) {
         }
     }
 
+    internal suspend fun cancelSetup(link: Long) {
+        // Leave download mode via the same exclusive handoff used after install.
+        romSession(link, false, false) { Unit }
+    }
+
     internal suspend fun flashFirmware(
-        images: List<Esp32Image>, expectedLink: Long, manual: Boolean,
+        images: List<Esp32Image>, expectedLink: Long,
         detectedFlashSizeBytes: Int, onProgress: (String, Int) -> Unit
     ) {
         val report = _rom.value
         check(report != null && report.link == expectedLink && report.capacity == detectedFlashSizeBytes) {
             "Detect this ESP32 again before installing"
         }
-        romSession(expectedLink, manual, false) { it.flash(report.flashId, images, false, onProgress) }
+        romSession(expectedLink, false, false) { it.flash(report.flashId, images, false, onProgress) }
     }
 
     private suspend fun <T> romSession(expectedLink: Long, manual: Boolean, inspect: Boolean,
@@ -296,6 +302,7 @@ class Esp32Bridge(private val context: Context) {
             check(!flashing && _isConnected.value && !_isConnecting.value &&
                 generation == expectedLink && selectedPort === port && driver === activeDriver) { "USB link changed" }
             check(_profile.value?.chip != "ESP32-S3") { "ESP32-S3 firmware is not supported" }
+            check(inspect == (heldLoader == null)) { "Reopen Firmware and detect the board again" }
             flashing = true
             readerActive = false
             _rom.value = null
@@ -311,6 +318,7 @@ class Esp32Bridge(private val context: Context) {
         val previousReader = ioExecutor
         ioExecutor = null
         previousReader?.shutdownNow()
+        val loader = heldLoader ?: Esp32RomFlasher(selectedPort, manual) { isAttached(selectedPort) }
         var finished = false
         try {
             writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS)
@@ -318,19 +326,22 @@ class Esp32Bridge(private val context: Context) {
                 "Serial reader still running. Reconnect USB."
             }
             check(session == generation && selectedPort.isOpen) { "Device disconnected" }
-            val loader = Esp32RomFlasher(selectedPort, manual)
             val result = action(loader)
             finished = true
-            if (!manual || !inspect) runCatching { loader.resetBoard() }
+            if (!inspect && session == generation) runCatching { loader.resetBoard() }
                 .onFailure { _incoming.tryEmit("Press EN once to restart the board.") }
             session to result
         } finally {
             synchronized(this@Esp32Bridge) {
+                val current = _isConnected.value && generation == session
+                // Until explicit review or cancel, keep the ROM and its buffered bytes.
+                // The telemetry reader and hello must never compete with the downloader.
+                heldLoader = if (current && finished && inspect) loader else null
                 flashing = false
-                if (_isConnected.value && generation == session) {
+                if (current && heldLoader == null) {
                     startReader(selectedPort)
                     if (!finished) _incoming.tryEmit("ROM session stopped. Press EN to restart the board.")
-                    if (finished && (!manual || !inspect)) {
+                    if (finished) {
                         writer.execute {
                             android.os.SystemClock.sleep(1100)
                             if (session == generation) send("hello")
@@ -358,6 +369,14 @@ class Esp32Bridge(private val context: Context) {
     }
 
 
+    private fun isAttached(selected: UsbSerialPort): Boolean {
+        if (selected !== port || !selected.isOpen) return false
+        val device = selected.driver.device
+        return runCatching {
+            usbManager?.deviceList?.get(device.deviceName)?.deviceId == device.deviceId
+        }.getOrDefault(false)
+    }
+
     private fun startReader(selectedPort: UsbSerialPort) {
         // CH340 (1a86:7523) on some Android OTG host stacks rejects queued UsbRequest
         // re-queues. Use the driver's bounded bulkTransfer path for this low-bandwidth
@@ -369,7 +388,9 @@ class Esp32Bridge(private val context: Context) {
                 val buffer = ByteArray(READ_BUFFER_BYTES)
                 try {
                     while (readerActive && generation == session && selectedPort.isOpen) {
-                        val count = selectedPort.read(buffer, 500)
+                        val count = selectedPort.readWithRecovery(buffer, 500) {
+                            readerActive && generation == session && isAttached(selectedPort)
+                        }
                         if (count > 0) consumeBytes(buffer.copyOf(count), session)
                         expireHeartbeat()
                     }
@@ -391,6 +412,7 @@ class Esp32Bridge(private val context: Context) {
     @Synchronized
     fun disconnect() {
         generation++
+        heldLoader = null
         _rom.value = null
         pending = null
         _profile.value = null

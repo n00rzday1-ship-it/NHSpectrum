@@ -1,0 +1,1 @@
+{"private":true,"name":"nhspectrum-usb","dependencies":{"@espressif/esptool-js":"0.8.3","esbuild":"0.25.11"}}

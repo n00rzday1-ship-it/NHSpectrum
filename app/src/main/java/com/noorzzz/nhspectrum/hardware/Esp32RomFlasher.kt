@@ -12,7 +12,8 @@ data class Esp32Image(val name: String, val offset: Int, val bytes: ByteArray)
 /** ESP32 classic ROM UART downloader. */
 class Esp32RomFlasher(
     private val port: UsbSerialPort,
-    private val manualBoot: Boolean
+    private val manualBoot: Boolean,
+    private val attached: () -> Boolean
 ) {
     companion object {
         private const val SLIP_END = 0xC0
@@ -36,9 +37,15 @@ class Esp32RomFlasher(
     private var cursor = 0
     private var available = 0
 
+    private var synced = false
+
     fun probe(): Int {
-        if (!manualBoot) enterBootloader()
-        sync()
+        if (!synced) {
+            if (!manualBoot) enterBootloader()
+            sync()
+            synced = true
+        }
+        // Read the device and protection flags again just before writing.
         return ClassicProbe.identify(
             read = { address ->
                 command(0x0a, intLe(address),0,2000)
@@ -90,7 +97,8 @@ class Esp32RomFlasher(
         }
 
         progress("Restarting ESP32", 98)
-        command(CMD_FLASH_END, intLe(0), 0, 5000)
+        // Stay in the loader until the bridge performs one hardware reset.
+        command(CMD_FLASH_END, intLe(1), 0, 5000)
         progress("Firmware written and checksum verified", 100)
     }
 
@@ -154,11 +162,12 @@ class Esp32RomFlasher(
                 command(CMD_SYNC, payload, 0, 1800)
                 return
             } catch (e: Exception) {
+                if (!attached() || e.message == STATUS_ERROR) throw e
                 last = e
                 SystemClock.sleep(120)
             }
         }
-        throw IOException("ESP32 ROM sync failed. Check BOOT/EN buttons, OTG cable and CH340 power.", last)
+        throw IOException("ROM sync failed. Turn on Manual BOOT. Hold BOOT, tap EN, release BOOT, then tap Detect ESP32.", last)
     }
 
     private fun flashRegion(offset: Int, data: ByteArray, onProgress: (Int) -> Unit) {
@@ -228,7 +237,7 @@ class Esp32RomFlasher(
             val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1).toInt()
             // Preserve subsequent replies when several ROM packets arrive together.
             if (cursor >= available) {
-                available = port.read(incoming, min(remaining, 200))
+                available = port.readWithRecovery(incoming, min(remaining, 200), attached)
                 cursor = 0
             }
             while (cursor < available) {
@@ -288,4 +297,11 @@ class Esp32RomFlasher(
 
     private fun align(value: Int, boundary: Int): Int =
         ((value + boundary - 1) / boundary) * boundary
+}
+
+internal fun UsbSerialPort.readWithRecovery(buffer: ByteArray, timeout: Int, attached: () -> Boolean): Int {
+    val adapter = driver.device
+    return readSerial(adapter.vendorId, adapter.productId, attached, { SystemClock.sleep(60) }) {
+        read(buffer, timeout)
+    }
 }

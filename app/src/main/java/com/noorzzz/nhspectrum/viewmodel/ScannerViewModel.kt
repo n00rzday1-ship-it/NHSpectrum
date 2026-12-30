@@ -248,6 +248,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun connectEsp32(deviceId: Int? = null) {
         if (_firmwareBusy.value) return
         if (esp32.isConnected.value || esp32.isConnecting.value) return
+        _firmwareStage.value = "Open Firmware to install HUNTWARE."
         addTerminalLine("> USB device connection requested")
         esp32.connect(deviceId)
     }
@@ -259,6 +260,23 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     internal val rom = esp32.rom
+
+    fun exitBoardSetup() {
+        val report = rom.value ?: return
+        if (_firmwareBusy.value) return
+        viewModelScope.launch {
+            _firmwareBusy.value = true
+            try {
+                esp32.cancelSetup(report.link)
+                _firmwareStage.value = "Setup closed. No sectors changed."
+            } catch (e: Exception) {
+                _firmwareStage.value = "Setup closed. Press EN once to restart the board."
+            } finally {
+                addTerminalLine(_firmwareStage.value)
+                _firmwareBusy.value = false
+            }
+        }
+    }
 
     fun detectBoard(manual: Boolean) {
         if (_firmwareBusy.value) return
@@ -282,7 +300,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         getApplication<Application>().assets.list("").orEmpty().contains("huntware-$mib.zip")
     }.getOrDefault(false)
 
-    fun flashEsp32Package(uri: Uri?, confirmedLink: Long, manual: Boolean) {
+    fun flashEsp32Package(uri: Uri?, confirmedLink: Long) {
         val report = rom.value ?: return
         val selectedFlashSizeBytes = report.capacity
         if (report.link != confirmedLink || confirmedLink != esp32.linkId) return
@@ -368,7 +386,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 check(esp32.rom.value == report && esp32.linkId == confirmedLink) { "USB link changed" }
                 _firmwareStage.value =
                     "Preparing ROM flash · ${selectedFlashSizeBytes / (1024 * 1024)} MB capacity"
-                esp32.flashFirmware(images, confirmedLink, manual, selectedFlashSizeBytes) { stage, progress ->
+                esp32.flashFirmware(images, confirmedLink, selectedFlashSizeBytes) { stage, progress ->
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }

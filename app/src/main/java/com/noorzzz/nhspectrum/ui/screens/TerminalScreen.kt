@@ -47,6 +47,8 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     val stage by viewModel.firmwareStage.collectAsStateWithLifecycle()
     var showManager by remember { mutableStateOf(false) }
     val verified by viewModel.rom.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (viewModel.rom.value != null || viewModel.firmwareBusy.value) showManager = true }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var manual by remember(connected) { mutableStateOf(false) }
     var bundled by remember(verified,connected) { mutableStateOf(false) }
     var selected by remember(verified, connected) { mutableStateOf<Uri?>(null) }
@@ -184,7 +186,18 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
         val board = verified?.takeIf { connected && it.link == viewModel.linkId }
         val allowed = (selected != null || bundled) && board != null &&
             connected && selectedLink == viewModel.linkId && !busy
-        AlertDialog(onDismissRequest = { if (!busy) { showManager = false; confirming = false; bundled = false } },
+        fun dismissManager() {
+            if (busy) return
+            if (confirming) {
+                confirming = false
+                bundled = false
+            } else {
+                viewModel.exitBoardSetup()
+                showManager = false
+                selected = null
+            }
+        }
+        AlertDialog(onDismissRequest = { dismissManager() },
             title = { Text(if (confirming) "Overwrite firmware?" else "Firmware manager") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -200,7 +213,10 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                     } else {
                         Text(stage, fontSize = 13.sp, color = TextDim)
                         if (board == null) {
-                            Text("For a classic ESP32 development board with 2 or 4 MiB. Detection restarts the board and reads its chip and flash IDs without erasing firmware.")
+                            Text("Classic ESP32 · 2 or 4 MiB. Detect checks the chip without erasing. Keep USB connected through installation.")
+                            if (!connected) Button(onClick = { viewModel.connectEsp32() }, enabled = !waiting) {
+                                Text(if (waiting) "Waiting for USB permission" else "Connect USB")
+                            }
                             if (connected) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Manual BOOT", modifier = Modifier.weight(1f))
@@ -211,7 +227,11 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                             }
                             OutlinedButton(enabled = connected && profile?.chip != "ESP32-S3",
                                 onClick = { viewModel.detectBoard(manual) }) { Text("Detect ESP32") }
+                            TextButton(onClick = {
+                                runCatching { uriHandler.openUri("https://github.com/n00rzday1-ship-it/NHSpectrum#web-flasher") }
+                            }) { Text("Web flasher for desktop") }
                         } else {
+                            Text("Download mode held. Leave USB connected and release BOOT. No further button presses needed.", color = Accent)
                             Text("Use a trusted build for this exact board. The app checks layout and written bytes. It cannot authenticate the publisher or back up the board.", fontSize = 14.sp)
                             if (!confirming && remember(board) { viewModel.hasBundle(board.mib) }) {
                                 Button(onClick = {
@@ -222,7 +242,6 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                                 }) { Text("Review built-in HUNTWARE") }
                             }
                             if (bundled) Text("Built-in HUNTWARE · ${board.mib} MiB", color = Accent)
-                            if (manual) Text("If the board has restarted, use BOOT + EN again before installing.")
                             if (!confirming) OutlinedButton(onClick = {
                                 bundled = false
                                 selectedLink = viewModel.linkId
@@ -240,14 +259,14 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                     if (!confirming) confirming = true
                     else {
                         confirming = false
-                        viewModel.flashEsp32Package(selected, selectedLink, manual)
+                        viewModel.flashEsp32Package(selected, selectedLink)
                         bundled = false
                         selected = null
                     }
                 }) { Text(if (confirming) "Erase sectors and install" else "Review update") }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = {
-                if (confirming) { confirming = false; bundled = false } else showManager = false
+                dismissManager()
             }) { Text(if (confirming) "Cancel" else "Close") } })
     }
 }

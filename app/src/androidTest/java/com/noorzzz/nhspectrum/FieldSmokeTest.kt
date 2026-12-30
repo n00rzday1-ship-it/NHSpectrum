@@ -41,6 +41,8 @@ class FieldSmokeTest {
         ui.onNodeWithText("Firmware").performClick()
         ui.onNodeWithText("Review update").assertIsNotEnabled()
         ui.onNodeWithText("Detect ESP32").assertIsNotEnabled()
+        ui.onNodeWithText("Web flasher for desktop").assertExists()
+        ui.onNodeWithText("Connect USB").assertExists()
         ui.onNodeWithText("Close").performClick()
         ui.onNodeWithTag("terminal-input").performTextInput("whoami")
         ui.onNodeWithText("Send").performClick()
