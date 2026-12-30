@@ -1,26 +1,15 @@
 ---
-version: 0.09
-build_run: 52082486109
+version: 0.10
+build_run: 52771578430
 ---
 
-**NHSpectrum V.0.09 · Created by Noorzzz**
+### ESP32 installation over USB
 
-## Listen to a selected signal
+- Open **Term → Firmware → Connect USB**. Grant Android USB access and select **Detect ESP32**. An existing HUNTWARE installation is optional.
+- Once connected, detection holds the ROM session through review. Release BOOT, leave the cable plugged in and choose **Review built-in HUNTWARE → Erase sectors and install**. The app rechecks the chip and flash ID before writing.
+- If automatic reset fails, enable **Manual BOOT**, hold BOOT, tap EN once, release BOOT and select **Detect ESP32**. The CH340 read path retries transient USB status errors twice. A disconnect invalidates the review.
+- On desktop, use Chrome or Edge. For offline installation, extract the entire flasher ZIP and open **index.html**. Both methods include the same 2 MiB and 4 MiB packages.
 
-Choose a reading on **Radar** or open its details in **Scan**, then tap **Signal beep**. This works for Wi-Fi scans, paired and unpaired BLE, serving and neighboring cells, signal-only readings and Remote ID hints. Wi-Fi association is optional. The app can use the current link signal when its access point matches. Only one reading sounds at a time.
+Back up the board first. Only use compatible, unprotected classic ESP32 boards. Writing the bootloader, partition table and application can make previous data inaccessible. Keep power connected until verification finishes. Check for a HUNTWARE response after restart.
 
-Faster beeps mean stronger reception. Android can delay scans. Audio pauses on expiry and stops on close or background. Use **Settings → Locator** for mute and **Test beep**. Signal strength alone cannot determine range or direction.
-
-## Read the cellular count
-
-Radar and the notification now count serving links. **Scan → Cell** keeps neighbors and signal-only readings available. Two serving and nine neighbors give two icons on Radar. Physical tower count and location remain unknown.
-
-## Install HUNTWARE over USB
-
-Connect a compatible classic ESP32 board in **Term**. Open **Firmware → Detect ESP32**. Detection restarts the board and checks the ROM and flash ID. No previous HUNTWARE installation is required. Detection does not erase flash.
-
-If auto-reset fails, turn on **Manual BOOT**, hold BOOT, tap EN, release BOOT and retry detection. For a recognized 2 or 4 MiB chip, choose **Review built-in HUNTWARE** or a trusted matching ZIP. Only proceed after a separate backup. Installing replaces bootloader, partition and app sectors. Keep USB power stable throughout. Other ESP families and protected chips are unsupported.
-
-## Checks and remaining work
-
-60 unit tests passed. The build checked both included firmware packages, Android lint and the APK signature. [Android 10 and 15 emulators](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/52082486110) passed 11 tests each. Radio and ROM tests use local fixtures. Playback, live modem reception and a full USB install and restart on physical hardware still need validation.
+Tested with 63 Android unit tests, 11 UI tests on each of Android 10 and 15, and seven simulated web installer tests. Physical CH340, OTG power and board boot remain to be verified.

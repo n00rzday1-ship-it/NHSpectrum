@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>ESP32 Flasher · NHSpectrum</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg">
+<script src="serial.js" defer></script>
+<script src="firmware.js" defer></script>
+<script src="device.js" defer></script>
+<script src="ui.js" defer></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="usb" viewBox="0 0 24 24"><path d="M12 19V4M9 6l3-4 3 4M12 17l-6-4V9m6 5 6-4V7"/><circle cx="6" cy="9" r="1.2"/><circle cx="12" cy="20" r="2"/><rect x="16.5" y="5" width="3" height="3"/></symbol>
+<symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM10 17h4M9 7h6"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4m11.2-11.2L19 5"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 14A8.6 8.6 0 0 1 10 3a9 9 0 1 0 10 11Z"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 15V5a2 2 0 0 1 2-2h9"/></symbol>
+</svg>
+<header><nav>
+<div class="brand"><img src="logo.svg" alt="" width="34" height="34">NHSpectrum</div>
+<a class="apk" href="https://github.com/n00rzday1-ship-it/NHSpectrum/releases" target="_blank" rel="noopener"><svg><use href="#download"/></svg>Android APK</a>
+<button id="theme" class="icon" title="Switch theme" aria-label="Switch theme"><svg><use href="#sun"/></svg></button>
+</nav></header>
+<main>
+<section class="workspace" aria-labelledby="title">
+<div class="copy">
+<div class="label">HUNTWARE <span>/</span> FIRMWARE</div>
+<h1 id="title">ESP32 Flasher</h1>
+<p id="description">Install HUNTWARE on a classic ESP32 over USB. Connect your board with a data cable, then select its serial port.</p>
+<div id="controls">
+<button class="primary" id="connect"><svg><use href="#usb"/></svg><span>Connect ESP32</span></button>
+<label class="switch"><input type="checkbox" id="manual"><span></span>Manual BOOT</label>
+</div>
+<div id="manualHelp" class="hint" hidden>Connect the USB cable. Hold <b>BOOT</b>, press and release <b>EN</b>, then release <b>BOOT</b>. Now choose Connect ESP32.</div>
+<p id="notice" role="status"></p>
+<div id="review" hidden>
+<div id="details"></div>
+<label class="consent"><input id="accept" type="checkbox">I have backed up my board. Replace the bootloader, partition table and app. Existing data may become inaccessible.</label>
+<div class="actions"><button id="install" class="primary" disabled>Install HUNTWARE</button><button id="cancel">Disconnect</button></div>
+</div>
+<div id="progress" hidden><div class="row"><strong id="stage">Preparing</strong><output id="pct">0%</output></div><progress max="100" value="0"></progress></div>
+</div>
+<div class="board">
+<img src="devkit.svg" alt="Classic ESP32 development board showing the USB port, EN and BOOT buttons">
+<div class="key"><span></span><span></span><span></span><span></span></div>
+</div>
+<div class="specs">
+<div><span>Board</span><b id="chip">ESP32 Classic</b></div>
+<div><span>Flash size</span><b id="size">2 or 4 MiB</b></div>
+<div><span>Serial speed</span><b>115200 baud</b></div>
+<div><span>Connection</span><b id="status" aria-live="polite">Disconnected</b></div>
+</div>
+</section>
+<section class="console" aria-labelledby="activity">
+<div class="bar"><h2 id="activity"><svg><use href="#terminal"/></svg>Session log</h2>
+<button id="copy"><svg><use href="#copy"/></svg><span>Copy log</span></button></div>
+<div id="log" role="log" tabindex="0" aria-label="Serial activity"></div>
+</section>
+<details id="help"><summary>Having trouble connecting?</summary>
+<p><b>Port missing or busy</b> · Try a USB data cable and close other apps or tabs using this port. For a CH340 adapter, select USB Serial or USB-SERIAL CH340. Use desktop Chrome or Edge in a separate window.</p>
+<p><b>Sync failed</b> · Enable Manual BOOT. While USB is connected, hold BOOT, tap EN once, release BOOT, then choose Connect ESP32. After detection, leave the buttons alone.</p>
+<p><b>Write interrupted</b> · Restore stable power, enter Manual BOOT and start a fresh install. A partial write can leave the board unable to boot. After a verified install, tap EN if the board needs a restart.</p>
+<p><b>Unsupported board</b> · Only use an unprotected classic ESP32 with a standard flash layout. ESP32-S2, S3, C3 and other variants need their own firmware.</p></details>
+<footer><span>Created by Noorzzz</span><a href="https://github.com/n00rzday1-ship-it/NHSpectrum">GitHub</a><a href="THIRD_PARTY.txt">Licenses</a></footer>
+</main>
+</body></html>

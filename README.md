@@ -4,11 +4,24 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.09](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.09/NHSpectrum-0.09-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.09) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.10](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.10) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
 **Upcoming work** includes checks on SIM-free devices and dual-SIM handsets from different carriers, listening tests with paired accessories and a comparison between ESP32 event counts and the live chart. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
+
+## Web flasher
+
+**[Open the ESP32 web flasher](https://nhspectrum-flash.airtel-new-9255.chatgpt.site)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-Web-Flasher.zip.sha256)
+
+Use a USB data cable and desktop Chrome or Edge. Close any other serial monitor. For offline use, extract the full ZIP and open **index.html**. On Android use **Term → Firmware** in the APK.
+
+1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
+2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
+3. Check the detected capacity and files. Confirm only if you intend to replace the bootloader, partition table and application. Existing data may become inaccessible. Choose **Install HUNTWARE** and keep USB power connected through verification.
+4. After restart, connect in the Android app and check the HUNTWARE reply. If auto-reset did not restart your board, tap **EN** once.
+
+The flasher uses local Web Serial and includes both packages. It supports standard, unprotected classic ESP32 boards with 2 or 4 MiB of flash. Other ESP families and flash sizes are blocked. [Build and test the flasher](web/README.md).
 
 ## Using the app
 
@@ -68,7 +81,7 @@ Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Ch
 
 1. Back up the device separately. Use a compatible, unprotected classic ESP32 with 2 or 4 MiB of flash and a stable USB data connection. The app cannot back up or recover a damaged installation. Never assume a board model from its USB adapter.
 2. Choose **Term → Firmware → Detect ESP32**. This restarts the board and checks the ROM chip signature and flash ID. Detection does not erase flash. The existing firmware does not need to speak HUNTWARE.
-3. If automatic reset fails, enable **Manual BOOT**, hold **BOOT**, tap **EN**, release **BOOT**, then tap **Detect ESP32**. Keep the connection open. Press **EN** if you cancel while in download mode.
+3. If automatic reset fails, enable **Manual BOOT**, hold **BOOT**, tap **EN**, release **BOOT**, then tap **Detect ESP32**. After detection keep the same USB connection open and leave both buttons released. **Close** exits download mode. If the board stays in download mode, press **EN** once.
 4. Choose **Review built-in HUNTWARE** in the published APK for the detected size. Alternatively select a trusted ZIP for the same board containing `bootloader.bin`, `partitions.bin` and `firmware.bin`. Review the [update limits](docs/HARDWARE_PROTOCOL_V1.md). **Erase sectors and install** replaces the bootloader, partition table and application. Existing data may become inaccessible. Keep USB connected through verification and restart.
 5. Check that HUNTWARE reports its profile after reboot. A verified transfer alone cannot confirm a successful boot. If needed, press **EN** and reconnect.
 

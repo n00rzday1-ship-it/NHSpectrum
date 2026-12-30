@@ -65,7 +65,45 @@ jobs:
           echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
           echo "APK=$apk" >> "$GITHUB_ENV"
 
-      - name: Publish the APK and checksum as a new pre-release
+      - uses: actions/checkout@v7
+        with:
+          path: checkout
+          persist-credentials: false
+          sparse-checkout: web
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test and package the desktop flasher with the APK's firmware
+        shell: bash
+        run: |
+          api="repos/$GH_REPO/actions"
+          gh api "$api/runs/$RUN_ID/artifacts" | jq -e '
+            .artifacts[] | select(.name == "NHSpectrum-Web-Assets" and .expired == false)
+          ' > web-artifact.json
+          id=$(jq -er .id web-artifact.json)
+          digest=$(jq -er .digest web-artifact.json)
+          gh api "$api/artifacts/$id/zip" > web-assets.zip
+          echo "${digest#sha256:}  web-assets.zip" | sha256sum --check
+          unzip -q web-assets.zip -d web-assets
+          python - <<'PY'
+          import base64, io, json, os, pathlib, zipfile
+          images = json.loads(pathlib.Path("web-assets/firmware.js").read_text().split("=", 1)[1].rstrip(";"))
+          with zipfile.ZipFile(os.environ["APK"]) as apk:
+              for size in ("2", "4"):
+                  with zipfile.ZipFile(io.BytesIO(apk.read(f"assets/huntware-{size}.zip"))) as bundle:
+                      for name in ("bootloader.bin", "partitions.bin", "firmware.bin"):
+                          assert bundle.read(name) == base64.b64decode(images[size][name]["data"], validate=True)
+          print("Both USB installers have identical firmware")
+          PY
+          env -u GH_TOKEN node --test checkout/web/test/device.test.cjs
+          node --check checkout/web/public/ui.js
+          web="NHSpectrum-$VERSION-Web-Flasher.zip"
+          zip -j "$web" checkout/web/public/* web-assets/*
+          unzip -tq "$web"
+          sha256sum "$web" | tee "$web.sha256"
+          echo "WEB=$web" >> "$GITHUB_ENV"
+
+      - name: Publish the APK and flasher with checksums as a new pre-release
         shell: bash
         run: |
           tag="v$VERSION"
@@ -76,9 +114,11 @@ jobs:
             echo "**[Download NHSpectrum $VERSION for Android]($repo/releases/download/$tag/$APK)**"
             echo
             echo "This debug-signed preview is for test devices. If Android reports a signature conflict, export your saved route before uninstalling an older build. Uninstalling deletes local app data."
+            echo
+            echo "[Open the ESP32 flasher](https://nhspectrum-flash.airtel-new-9255.chatgpt.site) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
             cat changes.md
             echo
             echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
           } > notes.md
-          gh release create "$tag" "$APK" "$APK.sha256" --target "$SOURCE_SHA" \
+          gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" --target "$GITHUB_SHA" \
             --prerelease --title "NHSpectrum $VERSION · Android preview" --notes-file notes.md

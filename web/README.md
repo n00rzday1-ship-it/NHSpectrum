@@ -1,0 +1,24 @@
+# NHSpectrum ESP32 flasher
+
+The desktop flasher and the Android preview share the same HUNTWARE binary packages. The static site is self-contained. It sends no serial data to a server. Firmware is bundled with each release. No firmware downloads occur while writing.
+
+## Build from the repository root
+
+Use Python 3.12 with PlatformIO, Node 24 and npm.
+
+```sh
+python tools/bundle_companion.py
+bash tools/build_web_assets.sh
+node --test web/test/device.test.cjs
+mkdir -p dist
+cp web/public/* web-assets/* dist/
+python -m http.server --bind 127.0.0.1 --directory dist 8080
+```
+
+Open the local page in desktop Chrome or Edge or deploy the contents of `dist` over HTTPS with serial access enabled. For an offline install, keep all files together and open `index.html`. The web installer accepts only its bundled packages. The Android installer also accepts a trusted, layout-compatible ZIP.
+
+## Verification
+
+The release workflow compares all six binary files with the APK, runs the production Espressif compression and MD5 verification path against simulated flash, and checks that bad packages, protected devices, disconnection and changed IDs block installation. A hash checks file integrity. It cannot establish who authored the firmware.
+
+To qualify a physical release, use a backed-up classic development board and a stable USB connection. Check automatic and manual boot, cancellation without writing, detection without an existing companion, successful sector writes, checksum verification and the HUNTWARE hello after reboot. Test unplugging during review separately. Never intentionally remove power during a write.
