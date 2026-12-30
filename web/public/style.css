@@ -16,6 +16,7 @@ nav,main{width:min(1100px,92%);margin:auto}
 nav,.brand,.row,.actions,.bar,h2,footer,.switch,#controls{display:flex;align-items:center}
 nav{height:78px;gap:26px}
 .brand{margin-right:auto;gap:.6rem;letter-spacing:-.04em;font-weight:740;font-size:1.31rem}
+.brand img{display:block;width:44px;height:auto;border-radius:50%;flex:none}
 .apk,footer,#copy,.switch{font-size:.875rem}
 .apk{color:var(--text)}
 .icon{padding:9px;border-radius:50%;background:transparent}
@@ -80,7 +81,7 @@ footer span{margin-right:auto}
 progress{width:100%;accent-color:var(--accent)}
 @media(max-width:860px){.specs div{padding:0 18px}.copy{padding:32px 0 32px 28px}#controls{gap:10px 16px}.primary{padding:13px 17px}}
 @media(max-width:700px){
-nav{height:66px;gap:12px}.brand{font-size:1.08rem;gap:5px}.brand img{width:26px}.apk{gap:4px}.apk svg{display:none}
+nav{height:66px;gap:12px}.brand{font-size:1.08rem;gap:5px}.brand img{width:35px}.apk{gap:4px}.apk svg{display:none}
 .workspace{grid-template-columns:1fr}.copy{padding:26px 22px 4px}.board{min-height:180px}.board img{max-height:205px}.board:before{mask-image:linear-gradient(transparent,#000 30%)}
 #description{font-size:1rem}h1{font-size:clamp(2rem,9.7vw,3rem);margin:14px 0}
 .specs{grid-template-columns:1fr 1fr;row-gap:22px;padding:22px 0}.specs div:nth-child(odd){border:0}.specs b{font-size:.93rem}.specs span{font-size:.75rem}
@@ -88,4 +89,4 @@ nav{height:66px;gap:12px}.brand{font-size:1.08rem;gap:5px}.brand img{width:26px}
 #controls{margin-top:22px}.primary{width:100%}#controls,.actions{justify-content:center}.actions{gap:10px}
 .workspace:has(#review:not([hidden])) .board{display:none}.workspace:has(#review:not([hidden])) .copy{padding-bottom:22px}
 }
-@media(max-width:370px){.apk{font-size:.76rem}.specs div{padding:0 11px}.specs b{font-size:.86rem}.icon{padding:6px}.brand{font-size:.96rem}nav{gap:8px}}
+@media(max-width:370px){.apk{font-size:.76rem}.specs div{padding:0 11px}.specs b{font-size:.86rem}.icon{padding:6px}.brand{font-size:.96rem}.brand img{width:30px}nav{gap:8px}}

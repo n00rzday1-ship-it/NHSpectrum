@@ -29,6 +29,20 @@ class FieldSmokeTest {
         ui.waitForIdle()
     }
 
+    @Test fun launcherUsesTheAdaptiveEmblem() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(R.mipmap.ic_launcher, context.applicationInfo.icon)
+        val icon = context.getDrawable(context.applicationInfo.icon)
+        assertTrue(icon is android.graphics.drawable.AdaptiveIconDrawable)
+        val foreground = (icon as android.graphics.drawable.AdaptiveIconDrawable).foreground
+        foreground.setBounds(0, 0, 1080, 1080)
+        // The circle and all four ticks must fit the 66 dp safe area of a 108 dp layer.
+        val bounds = (foreground as android.graphics.drawable.InsetDrawable).drawable!!.bounds
+        assertEquals(540, bounds.centerX())
+        assertEquals(540, bounds.centerY())
+        assertTrue(bounds.width() in 700..720 && bounds.width() == bounds.height())
+    }
+
     @Test fun coldLaunchNavigationAndRecreation() {
         overview()
         tab("SCAN")
