@@ -69,7 +69,9 @@ jobs:
         with:
           path: checkout
           persist-credentials: false
-          sparse-checkout: web
+          sparse-checkout: |
+            web
+            docs
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -97,6 +99,11 @@ jobs:
           PY
           env -u GH_TOKEN node --test checkout/web/test/device.test.cjs
           node --check checkout/web/public/ui.js
+          page="NHSpectrum-$VERSION-Flasher.html"
+          env -u GH_TOKEN node checkout/web/export.mjs "$page"
+          cmp "$page" checkout/docs/index.html
+          sha256sum "$page" | tee "$page.sha256"
+          echo "PAGE=$page" >> "$GITHUB_ENV"
           web="NHSpectrum-$VERSION-Web-Flasher.zip"
           zip -j "$web" checkout/web/public/* web-assets/*
           unzip -tq "$web"
@@ -115,10 +122,10 @@ jobs:
             echo
             echo "This debug-signed preview is for test devices. If Android reports a signature conflict, export your saved route before uninstalling an older build. Uninstalling deletes local app data."
             echo
-            echo "[Open the ESP32 flasher](https://nhspectrum-flash.airtel-new-9255.chatgpt.site) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
+            echo "[Download the single-file flasher]($repo/releases/download/$tag/$PAGE) · [HTML checksum]($repo/releases/download/$tag/$PAGE.sha256) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
             cat changes.md
             echo
             echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
           } > notes.md
-          gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" --target "$GITHUB_SHA" \
+          gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" "$PAGE" "$PAGE.sha256" --target "$GITHUB_SHA" \
             --prerelease --title "NHSpectrum $VERSION · Android preview" --notes-file notes.md

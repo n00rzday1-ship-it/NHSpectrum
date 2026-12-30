@@ -10,12 +10,17 @@ Use Python 3.12 with PlatformIO, Node 24 and npm.
 python tools/bundle_companion.py
 bash tools/build_web_assets.sh
 node --test web/test/device.test.cjs
+node web/export.mjs docs/index.html
 mkdir -p dist
 cp web/public/* web-assets/* dist/
 python -m http.server --bind 127.0.0.1 --directory dist 8080
 ```
 
 Open the local page in desktop Chrome or Edge or deploy the contents of `dist` over HTTPS with serial access enabled. For an offline install, keep all files together and open `index.html`. The web installer accepts only its bundled packages. The Android installer also accepts a trusted, layout-compatible ZIP.
+
+## Single-file build
+
+The export command embeds the same code, artwork, licenses and two firmware packages into `docs/index.html`. Open the downloaded file in desktop Chrome or Edge. The file makes no external requests to load the installer. To publish with GitHub Pages, use the `main` branch and `/docs`, with the included `.nojekyll` marker. Regenerate the file with the exact Web Assets artifact from the approved Android build before publishing a new version.
 
 ## Verification
 
