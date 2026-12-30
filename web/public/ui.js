@@ -6,13 +6,14 @@ const serialAvailable = !!(window.isSecureContext && navigator.serial && crypto.
 const usable = serialAvailable && window.Espressif && window.HUNTWARE;
 
 function theme(light) {
-  document.documentElement.classList.toggle("light", light);
+  document.documentElement.classList.toggle("dark", !light);
+  document.querySelector('meta[name="theme-color"]').content = light ? "#ffffff" : "#0c1c14";
   el("theme").querySelector("use").setAttribute("href", light ? "#moon" : "#sun");
   el("theme").title = light ? "Use dark theme" : "Use light theme";
   try { localStorage.setItem("light",String(light)); } catch {}
 }
-try { theme(localStorage.getItem("light")==="true"); } catch {}
-el("theme").onclick = () => theme(!document.documentElement.classList.contains("light"));
+theme(!document.documentElement.classList.contains("dark"));
+el("theme").onclick = () => theme(document.documentElement.classList.contains("dark"));
 function log(text,kind="") {
   const row = document.createElement("div");
   const time = document.createElement("time");

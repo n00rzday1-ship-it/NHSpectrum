@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff">
+<script>try { if (localStorage.getItem("light") === "false") document.documentElement.classList.add("dark"); } catch {}</script>
 <title>ESP32 Flasher · NHSpectrum</title>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="logo.png">
@@ -24,13 +26,13 @@
 <header><nav>
 <div class="brand"><img src="logo.png" alt="" width="44" height="44">NHSpectrum</div>
 <a class="apk" href="https://github.com/n00rzday1-ship-it/NHSpectrum/releases" target="_blank" rel="noopener"><svg><use href="#download"/></svg>Android APK</a>
-<button id="theme" class="icon" title="Switch theme" aria-label="Switch theme"><svg><use href="#sun"/></svg></button>
+<button id="theme" class="icon" title="Switch theme" aria-label="Switch theme"><svg><use href="#moon"/></svg></button>
 </nav></header>
 <main>
 <section class="workspace" aria-labelledby="title">
 <div class="copy">
 <div class="label">HUNTWARE <span>/</span> FIRMWARE</div>
-<h1 id="title">ESP32 Flasher</h1>
+<h1 id="title">ESP32 <span>Flasher</span></h1>
 <p id="description">Install HUNTWARE on a classic ESP32 over USB. Connect your board with a data cable, then select its serial port.</p>
 <div id="controls">
 <button class="primary" id="connect"><svg><use href="#usb"/></svg><span>Connect ESP32</span></button>
