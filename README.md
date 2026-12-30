@@ -4,7 +4,7 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.10](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.10) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.11](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.11) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
@@ -12,9 +12,11 @@ This debug-signed preview is for test devices. If Android reports a signing conf
 
 ## Web flasher
 
-**[Open the ESP32 web flasher](https://nhspectrum-flash.airtel-new-9255.chatgpt.site)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.10/NHSpectrum-0.10-Web-Flasher.zip.sha256)
+[Open the ESP32 web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/)
 
-Use a USB data cable and desktop Chrome or Edge. Close any other serial monitor. For offline use, extract the full ZIP and open **index.html**. On Android use **Term → Firmware** in the APK.
+**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Web-Flasher.zip.sha256)
+
+Open **NHSpectrum-0.11-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android use **Term → Firmware** in the APK.
 
 1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
 2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
