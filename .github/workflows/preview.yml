@@ -3,7 +3,7 @@ name: Publish Android preview
 on:
   push:
     branches: [main]
-    paths: [docs/preview.md]
+    paths: [docs/preview.md, .github/workflows/preview.yml]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +15,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  links:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      publish: ${{ steps.changed.outputs.publish }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check whether release approval changed
+        id: changed
+        run: |
+          changed=$(gh api "repos/$GH_REPO/compare/${{ github.event.before }}...$GITHUB_SHA" --jq 'any(.files[]; .filename == "docs/preview.md")')
+          echo "publish=$changed" >> "$GITHUB_OUTPUT"
+      - name: Point existing flasher links at the repository Pages site
+        if: steps.changed.outputs.publish == 'false'
+        run: |
+          python - <<'PY'
+          import json, os, re, subprocess
+          repo = os.environ["GH_REPO"]
+          owner, project = repo.split("/")
+          url = f"https://{owner.lower()}.github.io/{project}/"
+          link = f"[Open the ESP32 flasher]({url})"
+          for tag in ("v0.10", "v0.11"):
+              endpoint = f"repos/{repo}/releases"
+              release = json.loads(subprocess.check_output(["gh","api",f"{endpoint}/tags/{tag}"]))
+              original = release["body"]
+              if link in original:
+                  continue
+              if tag == "v0.10":
+                  updated = re.sub(r"\[Open the ESP32 flasher\]\(https://[^)]+\)", lambda m: link, original, count=1)
+              else:
+                  marker = "[Download the single-file flasher]"
+                  updated = original.replace(marker, link + " · " + marker, 1)
+              assert updated != original and updated.count(link) == 1
+              result = subprocess.check_output(["gh","api","--method","PATCH",f"{endpoint}/{release['id']}","--input","-"],
+                  input=json.dumps({"body":updated}).encode())
+              assert json.loads(result)["body"] == updated
+              print("Updated web link for", tag)
+          PY
+
   publish:
-    if: github.ref == 'refs/heads/main'
+    needs: links
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.links.outputs.publish == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -122,7 +165,7 @@ jobs:
             echo
             echo "This debug-signed preview is for test devices. If Android reports a signature conflict, export your saved route before uninstalling an older build. Uninstalling deletes local app data."
             echo
-            echo "[Download the single-file flasher]($repo/releases/download/$tag/$PAGE) · [HTML checksum]($repo/releases/download/$tag/$PAGE.sha256) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
+            echo "[Open the ESP32 flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/) · [Download the single-file flasher]($repo/releases/download/$tag/$PAGE) · [HTML checksum]($repo/releases/download/$tag/$PAGE.sha256) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
             cat changes.md
             echo
             echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
