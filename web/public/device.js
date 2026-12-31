@@ -94,6 +94,61 @@ const Flasher = (() => {
       }
     };
   }
-  return {detect};
+  // Separate from the ROM loader. This check never toggles reset or writes flash.
+  async function checkRunning(port, timeout = 8500) {
+    await port.open({baudRate:115200});
+    let reader, writer, timer, retry, timedOut = false, pending;
+    try {
+      reader = port.readable.getReader();
+      writer = port.writable.getWriter();
+      const encoder = new TextEncoder(), decoder = new TextDecoder();
+      let line = "", skip = false, finished = false;
+      const ask = () => {
+        if (finished || timedOut || pending) return;
+        pending = writer.write(encoder.encode("hello\n"))
+          .catch(() => reader.cancel().catch(() => {}))
+          .finally(() => { pending = null; });
+      };
+      timer = setTimeout(() => {
+        timedOut = true;
+        void reader.cancel().catch(() => {});
+      },timeout);
+      retry = setInterval(ask,1500);
+      ask();
+      while (!timedOut) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        for (const ch of decoder.decode(value,{stream:true})) {
+          if (ch === "\r") continue;
+          if (ch !== "\n") {
+            if (line.length >= 4096) skip = true;
+            if (!skip) line += ch;
+            continue;
+          }
+          const raw = skip ? "" : line.trim();
+          line = ""; skip = false;
+          if (/waiting for download|DOWNLOAD_BOOT/i.test(raw)) throw Error("Board is in download mode. Release BOOT and tap EN once.");
+          if (!raw.startsWith("{")) continue;
+          let msg;
+          try { msg = JSON.parse(raw); } catch { continue; }
+          if (msg.v !== 1 || !["hello_ack","status"].includes(msg.type) ||
+              msg.chip !== "ESP32-WROOM-32" || typeof msg.firmware !== "string" ||
+              !/^huntware-wroom32-[A-Za-z0-9._-]{1,78}$/.test(msg.firmware)) continue;
+          finished = true;
+          return msg.firmware;
+        }
+      }
+      throw Error(timedOut ? "No HUNTWARE identity received. Release BOOT, tap EN once and check again." :
+        "Serial link closed before identification.");
+    } finally {
+      clearTimeout(timer);
+      clearInterval(retry);
+      if (pending) await pending;
+      writer?.releaseLock();
+      reader?.releaseLock();
+      await port.close();
+    }
+  }
+  return {detect, checkRunning};
 })();
 if (typeof module !== "undefined") module.exports = Flasher;

@@ -41,6 +41,9 @@ h1{font-size:clamp(2.65rem,5.2vw,4.2rem);letter-spacing:-.065em;line-height:1.05
 p,.hint{color:var(--text);margin:0;max-width:47ch;line-height:1.65;text-wrap:pretty}
 #description{font-size:1.065rem;max-width:43ch}
 #controls,.actions{flex-wrap:wrap;gap:16px 24px;margin-top:30px}
+#health:not([hidden]){display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-top:16px;font-size:.91rem;color:var(--muted)}
+#check{color:var(--accent);padding:7px 12px;background:var(--inset)}
+@media(max-width:600px){#health:not([hidden]){justify-content:center}}
 .primary{background:var(--button);color:var(--on-button);border:0;font-weight:700;padding:15px 24px;min-height:54px}
 .primary:enabled:hover{color:var(--on-button);background:var(--hover)}
 .switch{position:relative;gap:10px;min-height:44px;color:var(--text);font-weight:550}

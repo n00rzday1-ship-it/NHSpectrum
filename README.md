@@ -4,19 +4,27 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.11](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.11) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.12](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.12) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
 **Upcoming work** includes checks on SIM-free devices and dual-SIM handsets from different carriers, listening tests with paired accessories and a comparison between ESP32 event counts and the live chart. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
 
+## App screenshots
+
+These screenshots show the 0.11 interface on a phone. The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
+
+| Startup | Radar | Wi-Fi spectrum | Map | Satellites |
+| :--: | :--: | :--: | :--: | :--: |
+| [![Startup](docs/screens/boot.webp)](docs/screens/boot.webp) | [![Live signals](docs/screens/radar.webp)](docs/screens/radar.webp) | [![Channel chart](docs/screens/spectrum.webp)](docs/screens/spectrum.webp) | [![Route controls](docs/screens/map.webp)](docs/screens/map.webp) | [![GNSS sky view](docs/screens/satellites.webp)](docs/screens/satellites.webp) |
+
 ## Web flasher
 
 [Open the ESP32 web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/)
 
-**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.11/NHSpectrum-0.11-Web-Flasher.zip.sha256)
+**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-Web-Flasher.zip.sha256)
 
-Open **NHSpectrum-0.11-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android use **Term → Firmware** in the APK.
+Open **NHSpectrum-0.12-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android use **Term → Firmware** in the APK.
 
 1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
 2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
@@ -36,6 +44,14 @@ The flasher uses local Web Serial and includes both packages. It supports standa
 | Hardware | Review permissions and USB status, open the field guide or view the last minute of ESP32 management events. |
 | Term | Connect a USB companion, run diagnostics and review a firmware update. Type `/help` for available commands. |
 | Settings | Choose scan sources, locator sound, battery saver, launch animation, language, accent and font. |
+
+### Live and session counts
+
+Radar shows current readings above **Seen**, the number of distinct IDs reported since the session began. The map shows the same session totals alongside live counts, even before you start recording. Its live cell count includes neighbors. Radar plots serving links only. A phone reading tells you where the phone was, so the map leaves transmitter positions unmarked.
+
+- A repeated ID counts once, even after a pause or when a live entry expires. Address rotation can make one device appear under multiple IDs. Hidden Bluetooth addresses and cell levels without a cell ID stay out of **Seen**.
+- Cell IDs can share a tower. Remote ID hints overlap with BLE and do not confirm an aircraft.
+- Each category keeps up to 10,000 distinct IDs as session-only digests in memory. A plus sign indicates additional IDs. **Settings → Pause and clear readings, history and console** resets the counts. Ending the app process also clears them.
 
 Choose sources under **Settings**. Use **Allow access** to grant precise location and the permissions needed by enabled sources. Android can deny or rate-limit results. If another source needs permission, check **Scan → Allow access**. **Pause** clears live readings and stays in effect across restarts. **Resume** restores automatic foreground scanning. Leaving the app stops scanning and ends route recording. Returning never starts a recording. Stop a connected USB board separately.
 
@@ -73,7 +89,9 @@ Tap the spectrum preview on **Radar** to open the full chart. Select a band and 
 
 **Term** opens the HUNTWARE diagnostics console. Type `whoami`, `uname -a`, `date`, `uptime` or `lsusb` for local information. Use the arrow keys or on-screen arrows to edit a previous command. `history` shows up to 32 commands from this visit. `clear` resets the history and output. The prompt accepts only listed commands and has no system shell access.
 
-Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Choose **Connect** for a single serial port or select one in **Hardware**. Allow Android’s USB prompt. If you see **USB open · setup needed**, follow the first installation steps below. A CH340 serial driver cannot identify the actual microcontroller.
+Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Choose **Connect** for a single serial port or select one in **Hardware**. Allow Android’s USB prompt. Release BOOT and wait for **HUNTWARE ready** and the firmware version. If an installed board stays at **USB open**, tap **EN** once with BOOT released, then choose **Retry handshake**. A serial connection alone does not establish which firmware is running.
+
+If you flashed on a laptop, use **Check HUNTWARE** on the [web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/) to read the version before moving the board to Android. This check sends only `hello` and leaves flash unchanged. A board running `huntware-wroom32-1.0.0` can connect directly. The new `1.0.1` build also identifies itself in its five-second status messages.
 
 - `/wifi` and `/ble` summarize local phone diagnostics. `/alerts` reads deauthentication and disassociation counters from compatible passive firmware. A management event by itself does not establish an attack.
 - The built-in lab commands on supported firmware produce clearly labelled synthetic events. The diagnostics-only build keeps its radios off.
@@ -82,7 +100,7 @@ Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Ch
 ### First installation on a classic ESP32 development board
 
 1. Back up the device separately. Use a compatible, unprotected classic ESP32 with 2 or 4 MiB of flash and a stable USB data connection. The app cannot back up or recover a damaged installation. Never assume a board model from its USB adapter.
-2. Choose **Term → Firmware → Detect ESP32**. This restarts the board and checks the ROM chip signature and flash ID. Detection does not erase flash. The existing firmware does not need to speak HUNTWARE.
+2. Choose **Term → Firmware**. If the companion is already running, choose **Update or reinstall…** only if you want to change the installed build. **Detect ESP32** checks the ROM chip signature and flash ID. Detection does not erase flash. The existing firmware does not need to speak HUNTWARE.
 3. If automatic reset fails, enable **Manual BOOT**, hold **BOOT**, tap **EN**, release **BOOT**, then tap **Detect ESP32**. After detection keep the same USB connection open and leave both buttons released. **Close** exits download mode. If the board stays in download mode, press **EN** once.
 4. Choose **Review built-in HUNTWARE** in the published APK for the detected size. Alternatively select a trusted ZIP for the same board containing `bootloader.bin`, `partitions.bin` and `firmware.bin`. Review the [update limits](docs/HARDWARE_PROTOCOL_V1.md). **Erase sectors and install** replaces the bootloader, partition table and application. Existing data may become inaccessible. Keep USB connected through verification and restart.
 5. Check that HUNTWARE reports its profile after reboot. A verified transfer alone cannot confirm a successful boot. If needed, press **EN** and reconnect.
@@ -114,7 +132,7 @@ The second command needs a clean English emulator. The [Android build](https://g
 
 ### Publishing the next preview
 
-After a successful Android build on `main`, set `version` in [the preview notes](docs/preview.md) to the APK's new pre-release version and `build_run` to the numeric ID at the end of the build URL. Update the notes, test results and download links above. Pushing those notes to `main` runs [Publish Android preview](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/preview.yml). It checks the original artifact, signature, package and version, then publishes the APK and checksum under a new tag at the build commit. Ordinary app changes do not publish a release.
+After a successful Android build on `main`, set `version` in [the preview notes](docs/preview.md) to the APK's new pre-release version and `build_run` to the numeric ID at the end of the build URL. Update the notes, test results and download links above. Pushing those notes to `main` runs [Publish Android preview](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/preview.yml). It checks the original artifact, signature, package and version, then publishes the APK and checksum under a new tag at the release notes commit with a link to the original build. Ordinary app changes do not publish a release.
 
 ### Firmware
 

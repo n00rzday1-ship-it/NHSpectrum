@@ -38,6 +38,7 @@
 <button class="primary" id="connect"><svg><use href="#usb"/></svg><span>Connect ESP32</span></button>
 <label class="switch"><input type="checkbox" id="manual"><span></span>Manual BOOT</label>
 </div>
+<div id="health"><span>Already installed?</span><button id="check" type="button">Check HUNTWARE</button></div>
 <div id="manualHelp" class="hint" hidden>Connect the USB cable. Hold <b>BOOT</b>, press and release <b>EN</b>, then release <b>BOOT</b>. Now choose Connect ESP32.</div>
 <p id="notice" role="status"></p>
 <div id="review" hidden>
@@ -66,6 +67,7 @@
 <details id="help"><summary>Having trouble connecting?</summary>
 <p><b>Port missing or busy</b> · Try a USB data cable and close other apps or tabs using this port. For a CH340 adapter, select USB Serial or USB-SERIAL CH340. Use desktop Chrome or Edge in a separate window.</p>
 <p><b>Sync failed</b> · Enable Manual BOOT. While USB is connected, hold BOOT, tap EN once, release BOOT, then choose Connect ESP32. After detection, leave the buttons alone.</p>
+<p><b>Already flashed</b> · Release BOOT, tap EN once and select Check HUNTWARE. This asks for the running firmware version without entering the installer. On Android, use Term → Connect and Retry handshake.</p>
 <p><b>Write interrupted</b> · Restore stable power, enter Manual BOOT and start a fresh install. A partial write can leave the board unable to boot. After a verified install, tap EN if the board needs a restart.</p>
 <p><b>Unsupported board</b> · Only use an unprotected classic ESP32 with a standard flash layout. ESP32-S2, S3, C3 and other variants need their own firmware.</p></details>
 <footer><span>Created by Noorzzz</span><a href="https://github.com/n00rzday1-ship-it/NHSpectrum">GitHub</a><a href="THIRD_PARTY.txt">Licenses</a></footer>

@@ -2,6 +2,10 @@
 
 The desktop flasher and the Android preview share the same HUNTWARE binary packages. The static site is self-contained. It sends no serial data to a server. Firmware is bundled with each release. No firmware downloads occur while writing.
 
+## Check an existing installation
+
+Choose **Check HUNTWARE** with BOOT released. The page opens the selected port at 115200 baud and requests the running version. It accepts a protocol v1 WROOM identity in the hello reply or a new status message, then releases the port. It does not enter download mode, write flash or log arbitrary serial data. A timeout leaves the installed firmware unconfirmed. Tap EN once and retry before considering a reinstall.
+
 ## Build from the repository root
 
 Use Python 3.12 with PlatformIO, Node 24 and npm.

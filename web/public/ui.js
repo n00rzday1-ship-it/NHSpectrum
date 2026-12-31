@@ -50,6 +50,7 @@ function notice(text,success=false) {
   el("notice").className = success ? "good" : "";
 }
 function updateControls(busy) {
+  el("check").disabled = busy || !serialAvailable;
   el("connect").disabled = el("manual").disabled = busy || !usable;
   el("connect").querySelector("span").textContent = busy ? "Connecting…" : "Connect ESP32";
   el("manualHelp").hidden = !el("manual").checked || el("controls").hidden;
@@ -57,7 +58,7 @@ function updateControls(busy) {
 el("manual").onchange = () => updateControls(false);
 el("accept").onchange = () => el("install").disabled = !el("accept").checked;
 function renderReview(board) {
-  el("controls").hidden = el("manualHelp").hidden = true;
+  el("health").hidden = el("controls").hidden = el("manualHelp").hidden = true;
   el("review").hidden = false;
   el("description").textContent = "Your ESP32 is in download mode. Keep it plugged in. Review the verified HUNTWARE files below.";
   el("accept").checked = false;
@@ -88,7 +89,7 @@ async function closeLink(s,reset) {
   try { await s.transport?.disconnect(); }
   catch { log("Reconnect USB before starting a new session.","error"); }
   link = null;
-  el("controls").hidden = false;
+  el("health").hidden = el("controls").hidden = false;
   el("size").textContent = "2 or 4 MiB";
   updateControls(false);
 }
@@ -103,6 +104,33 @@ async function fail(s,err) {
     err.name === "SecurityError" ? "" : " Close any other serial monitor. If sync failed, try Manual BOOT."));
   await closeLink(s,false);
 }
+el("check").onclick = async () => {
+  if (link || writing || !serialAvailable) return;
+  const session = link = {};
+  updateControls(true);
+  el("connect").querySelector("span").textContent = "Connect ESP32";
+  el("check").textContent = "Checking…";
+  notice("Release BOOT. This check asks for the running firmware version.");
+  status("Checking","live");
+  try {
+    session.port = await navigator.serial.requestPort();
+    log("Checking HUNTWARE at 115200 baud. Flash unchanged.");
+    const name = await Flasher.checkRunning(session.port);
+    const result = "Board replied · " + name + ". Port released. In Android, open Term → Connect.";
+    log(result,"success");
+    notice(result,true);
+  } catch (err) {
+    const cancelled = !session.port && err.name === "NotFoundError";
+    const message = cancelled ? "Port selection cancelled." : (err.message || "Check failed").slice(0,190);
+    notice(cancelled ? "" : message);
+    log(message,cancelled ? "" : "error");
+  } finally {
+    link = null;
+    el("check").textContent = "Check HUNTWARE";
+    status("Disconnected");
+    updateControls(false);
+  }
+};
 el("connect").onclick = async () => {
   if (link || !usable) return;
   const s = link = {};
@@ -160,7 +188,7 @@ el("install").onclick = async () => {
       progress);
     await closeLink(s,true);
     status("Disconnected");
-    notice("All three images verified. If needed, tap EN once. Connect in the Android terminal to check HUNTWARE.",true);
+    notice("All three images verified. Release BOOT and choose Check HUNTWARE to confirm the board has started.",true);
     log("Install verified. USB port released.","success");
   } catch(err) { await fail(s,err); }
   finally { writing = false; }

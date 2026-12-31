@@ -94,3 +94,42 @@ test("failure during install never reports 100% or retries",async()=>{
   assert.ok(last<100);
   await assert.rejects(board.install(true,connected),/confirm/);
 });
+
+const {checkRunning} = require("../public/device.js");
+function serialPeer(chunks) {
+  return {
+    closed:false, writes:[],
+    async open(config) { assert.equal(config.baudRate,115200); },
+    readable:new ReadableStream({start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+    }}),
+    get writable() { return this.stream ??= new WritableStream({
+      write: bytes => { this.writes.push(new TextDecoder().decode(bytes)); }
+    }); },
+    async close() {
+      assert.equal(this.readable.locked,false);
+      assert.equal(this.writable.locked,false);
+      this.closed=true;
+    }
+  };
+}
+test("running firmware check recognizes the original hello and the new periodic status",async () => {
+  for (const type of ["hello_ack","status"]) {
+    const fw = "huntware-wroom32-1.0." + (type==="status" ? 1 : 0);
+    const line = JSON.stringify({v:1,type,firmware:fw,chip:"ESP32-WROOM-32"});
+    const p = serialPeer(["ets Jul 29\n",line.slice(0,33),line.slice(33),"\r\n"]);
+    assert.equal(await checkRunning(p,300),fw);
+    assert.deepEqual(p.writes,["hello\n"]);
+    assert.equal(p.closed,true);
+  }
+});
+test("an anonymous status, unknown board or incomplete response never confirms a boot",async () => {
+  const p = serialPeer(['{"v":1,"type":"status"}\n','{"v":1,"type":"hello_ack","chip":"other"}\n','{"v":1']);
+  await assert.rejects(checkRunning(p,50),/No HUNTWARE identity/);
+  assert.equal(p.closed,true);
+});
+test("download mode gives restart guidance and releases serial",async () => {
+  const p = serialPeer(["waiting for download\n"]);
+  await assert.rejects(checkRunning(p,100),/tap EN/);
+  assert.equal(p.closed,true);
+});
