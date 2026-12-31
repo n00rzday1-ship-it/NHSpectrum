@@ -3,7 +3,7 @@ version: 0.12
 build_run: 52917868092
 ---
 
-### Check your existing ESP32 first
+### Check your existing ESP32 before updating firmware
 
 1. Release BOOT and connect over USB. In **Term → Connect**, wait for **HUNTWARE ready** and the version. The app still recognizes the previous WROOM 1.0.0 firmware.
 2. If the port opens without a version, tap **EN** once, then **Retry handshake**. On a laptop, **Check HUNTWARE** in the web flasher requests the version without starting an install.

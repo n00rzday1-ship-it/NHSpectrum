@@ -1,4 +1,4 @@
-name: Publish Android preview
+name: Publish Android APK
 
 on:
   push:
@@ -110,13 +110,32 @@ jobs:
           sha256sum "$web" | tee "$web.sha256"
           echo "WEB=$web" >> "$GITHUB_ENV"
 
-      - name: Publish the APK and flasher with checksums as a new pre-release
+      - name: Publish the verified test APK and flasher as Latest
         shell: bash
         run: |
           tag="v$VERSION"
           repo="$GITHUB_SERVER_URL/$GH_REPO"
-          gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" | jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' \
-            || { echo "::error::Cannot confirm a new tag. Existing releases are never overwritten."; exit 1; }
+          title="NHSpectrum $VERSION · Android APK (test build)"
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" > refs.json
+          if jq -e --arg ref "refs/tags/$tag" 'any(.[]; .ref == $ref)' refs.json > /dev/null; then
+            # Only promote a matching, published preview when there is no Latest yet.
+            # Never replace tag targets, release files, or an existing full release.
+            gh api "repos/$GH_REPO/releases/tags/$tag" > existing.json
+            expected="sha256:$(cut -d ' ' -f1 "$APK.sha256")"
+            release_id=$(jq -er --arg tag "$tag" --arg apk "$APK" --arg expected "$expected" \
+              --arg run "$repo/actions/runs/$RUN_ID)" '
+              select(.tag_name == $tag and .draft == false and .prerelease == true)
+              | select(.body | contains($run))
+              | select(any(.assets[]; .name == $apk and .state == "uploaded" and .digest == $expected))
+              | .id' existing.json)
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" \
+              | jq -e --argjson id "$release_id" '
+                [ .[][] | select(.draft == false) ] |
+                (length > 0 and all(.[]; .prerelease == true) and (max_by(.published_at).id == $id))'
+            gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
+              -F prerelease=false -f make_latest=true -f name="$title" --silent
+            exit 0
+          fi
           {
             echo "**[Download NHSpectrum $VERSION for Android]($repo/releases/download/$tag/$APK)**"
             echo
@@ -128,4 +147,22 @@ jobs:
             echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
           } > notes.md
           gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" "$PAGE" "$PAGE.sha256" --target "$GITHUB_SHA" \
-            --prerelease --title "NHSpectrum $VERSION · Android preview" --notes-file notes.md
+            --latest --title "$title" --notes-file notes.md
+
+      - name: Check Latest and the downloadable APK
+        shell: bash
+        run: |
+          expected="sha256:$(cut -d ' ' -f1 "$APK.sha256")"
+          for delay in 0 2 4 8 16; do
+            sleep "$delay"
+            if gh api "repos/$GH_REPO/releases/latest" | jq -e \
+              --arg tag "v$VERSION" --arg apk "$APK" --arg digest "$expected" '
+                .tag_name == $tag and .draft == false and .prerelease == false and
+                any(.assets[]; .name == $apk and .state == "uploaded" and .digest == $digest)
+              '; then
+              echo "Verified $GITHUB_SERVER_URL/$GH_REPO/releases/latest" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::Latest does not point to the verified APK."
+          exit 1

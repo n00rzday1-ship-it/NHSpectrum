@@ -4,7 +4,7 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.12](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-debug.apk)** · [Release notes and checksum](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/tag/v0.12) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.12](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.12/NHSpectrum-0.12-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
 This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
 
@@ -130,9 +130,9 @@ Use JDK 17 and Android SDK platform 35. The wrapper selects Gradle 8.9.
 
 The second command needs a clean English emulator. The [Android build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/build.yml) produces a test APK, an unsigned release APK and test reports. The debug APK is for installation on test devices. Production distribution requires the owner's signing key and device validation. Never commit signing credentials.
 
-### Publishing the next preview
+### Publishing the next Android APK
 
-After a successful Android build on `main`, set `version` in [the preview notes](docs/preview.md) to the APK's new pre-release version and `build_run` to the numeric ID at the end of the build URL. Update the notes, test results and download links above. Pushing those notes to `main` runs [Publish Android preview](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/preview.yml). It checks the original artifact, signature, package and version, then publishes the APK and checksum under a new tag at the release notes commit with a link to the original build. Ordinary app changes do not publish a release.
+After a successful Android build on `main`, set the new version and build run ID in [the release notes](docs/preview.md). Update the download links and regenerate [the web flasher](web/README.md) with that build’s web assets. Pushing the notes to main runs [Publish Android APK](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/preview.yml). It checks the package, signature, version and bundled firmware, publishes the test APK under a new tag, then verifies its SHA-256 digest in [Latest](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest). Routine builds remain in Actions until selected for publication.
 
 ### Firmware
 
