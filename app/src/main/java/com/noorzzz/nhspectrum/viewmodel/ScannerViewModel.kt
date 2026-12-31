@@ -50,6 +50,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val bleStatus: StateFlow<String> = repo.bleStatus
 
     val snapshot = repo.snapshot
+    internal val seen = repo.seen
     val wifiStatus = repo.wifiStatus
     val cellStatus = repo.cellStatus
     val history = repo.history
@@ -93,6 +94,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     val usbInventory = esp32.inventory
     val espProfile = esp32.profile
+    val linkHint = esp32.linkHint
+    fun retryHandshake() = esp32.retryHandshake()
     val espConnected = esp32.isConnected
     val linkId get() = esp32.linkId
     internal fun managementWindow() = esp32.events()
@@ -138,7 +141,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 if (ready) {
                     addTerminalLine(" ")
                     addTerminalLine("H U N T W A R E  //  LINK ESTABLISHED")
-                    addTerminalLine("Companion reported protocol v1 · USB serial is responding")
+                    espProfile.value?.let {
+                        addTerminalLine("HUNTWARE ready · ${it.firmware} · ${it.chip} · protocol v1")
+                    }
                     addTerminalLine("[SELF-CHECK] Requesting firmware diagnostics…")
                     esp32.send("self_test")
                     esp32.send("status")
@@ -248,7 +253,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun connectEsp32(deviceId: Int? = null) {
         if (_firmwareBusy.value) return
         if (esp32.isConnected.value || esp32.isConnecting.value) return
-        _firmwareStage.value = "Open Firmware to install HUNTWARE."
+        _firmwareStage.value = ""
+        _firmwareProgress.value = 0
         addTerminalLine("> USB device connection requested")
         esp32.connect(deviceId)
     }
@@ -390,12 +396,14 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     _firmwareStage.value = stage
                     _firmwareProgress.value = progress.coerceIn(0, 100)
                 }
+                _firmwareStage.value = "All three checksums passed. Waiting for HUNTWARE to start."
                 addTerminalLine("[FLASH] Firmware written · MD5 verification passed")
                 addTerminalLine("[FLASH] ESP32 reboot requested · waiting for HUNTWARE handshake")
             } catch (e: Exception) {
                 val message = e.message ?: "unknown flash error"
-                _firmwareStage.value = "Failed: $message"
-                addTerminalLine("FLASH ERROR · $message")
+                val stage = _firmwareStage.value
+                _firmwareStage.value = "Failed during $stage · $message"
+                addTerminalLine("FLASH ERROR · $stage · $message")
             } finally {
                 _firmwareBusy.value = false
             }
@@ -411,7 +419,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             addTerminalLine("${it.name} · ${it.ids} · ${it.driver ?: "No serial driver"} · ${if (it.granted) "granted" else "permission required"}")
         }
         espProfile.value?.let { addTerminalLine("Protocol v1 · ${it.chip} · ${it.firmware} · ${it.capacity ?: "unknown"} bytes") }
-            ?: addTerminalLine("Chip unconfirmed. Connect USB, then open Firmware → Detect ESP32.")
+            ?: addTerminalLine("Chip unconfirmed. Connect with BOOT released and try hello.")
     }
 
     fun showHistory(commands: List<String>) {
@@ -439,6 +447,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             }
             normalized in setOf("/detect", "lsusb") -> describeUsb()
             normalized == "/connect" -> { refreshUsb(); connectEsp32() }
+            normalized == "hello" && espConnected.value && !espReady.value -> retryHandshake()
             normalized == "/disconnect" -> disconnectEsp32()
             normalized == "/wifi" -> {
                 addTerminalLine("Wi-Fi · ${if (settings.value.wifi) wifiStatus.value else "Off"}")
@@ -476,7 +485,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (!esp32.isReady.value && command != "hello") {
-            addTerminalLine("USB open · no HUNTWARE reply. For a first install open Firmware → Detect ESP32. Self-test requires HUNTWARE.")
+            addTerminalLine("No HUNTWARE identity yet. Release BOOT, tap EN once and retry the handshake.")
             return
         }
         val firmwareCommand = when (command) {

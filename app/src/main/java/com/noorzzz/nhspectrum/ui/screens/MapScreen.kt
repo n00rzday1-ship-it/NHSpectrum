@@ -498,9 +498,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     Text(if (destination == null) "Hold map to pin a destination · © OpenStreetMap contributors"
                         else "Destination pinned · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
                         fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
+                    MapSignalTotals(viewModel)
                     val sample = wardrive.fixes.lastOrNull()?.counts
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording && sample == null) "Scan active" else if (sample == null) "Waiting for a fresh route sample"
+                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Scan active · session totals" else if (sample == null) "Waiting for a fresh route sample"
                             else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
                             fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
                         ScanButton(viewModel, startScan)
@@ -632,5 +633,26 @@ private class DestinationMap(
     override fun onDetachedFromWindow() {
         cancelHold()
         super.onDetachedFromWindow()
+    }
+}
+
+
+/** Keep scan recomposition out of the osmdroid AndroidView and route overlays. */
+@Composable
+private fun MapSignalTotals(vm: ScannerViewModel) {
+    val live by vm.snapshot.collectAsState()
+    val seen by vm.seen.collectAsState()
+    val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { !it.signalOnly }, live.drones.size)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        val names = listOf("Wi-Fi", "BLE", "Cell", "RID hints")
+        val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
+        names.forEachIndexed { index, name ->
+            Column {
+                Text("$name ${counts[index]}", color = colors[index], fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+                Text("Seen ${seen[index]}", color = TextDim, fontSize = 11.sp, lineHeight = 14.sp)
+            }
+        }
     }
 }

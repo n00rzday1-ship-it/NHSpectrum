@@ -41,6 +41,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
     val lines by viewModel.terminalLines.collectAsStateWithLifecycle()
     val connected by viewModel.espConnected.collectAsStateWithLifecycle()
     val ready by viewModel.espReady.collectAsStateWithLifecycle()
+    val hint by viewModel.linkHint.collectAsStateWithLifecycle()
     val profile by viewModel.espProfile.collectAsStateWithLifecycle()
     val busy by viewModel.firmwareBusy.collectAsStateWithLifecycle()
     val progress by viewModel.firmwareProgress.collectAsStateWithLifecycle()
@@ -99,9 +100,9 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
             fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when {
-                busy -> "Installing · $progress%"
-                ready -> profile?.chip ?: "Protocol v1"
-                connected -> if (verified != null) "ROM checked" else "USB open · setup needed"
+                busy -> if (progress > 0) "Installing · $progress%" else "Working…"
+                ready -> "HUNTWARE ready"
+                connected -> if (verified != null) "ROM checked" else "USB open"
                 waiting -> "Waiting for permission"
                 else -> inventory.entries.singleOrNull { it.driver != null }?.let { "${it.driver} · chip unconfirmed" } ?: inventory.status
             }, color = if (ready) SuccessColor else TextDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -109,6 +110,13 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                 if (connected || waiting) viewModel.disconnectEsp32() else viewModel.connectEsp32()
             }) { Text(if (connected) "Disconnect" else if (waiting) "Cancel" else "Connect") }
             TextButton(onClick = { showManager = true }) { Text("Firmware") }
+        }
+        if (connected && !busy && verified == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(profile?.firmware ?: hint, color = if (ready) SuccessColor else TextDim,
+                    fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (!ready) TextButton(onClick = viewModel::retryHandshake) { Text("Retry handshake") }
+            }
         }
         HorizontalDivider(color = Border)
         LazyColumn(state = scroll, modifier = Modifier.weight(1f).fillMaxWidth()
@@ -204,15 +212,26 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                     Text(when {
                         !connected -> "Connect the board by USB first"
                         board != null -> "Classic ESP32 · ${board.mib} MiB · ROM checked"
-                        profile != null -> profile?.firmware.orEmpty()
-                        else -> "USB open · first installation available"
+                        profile != null -> "Installed · ${profile?.firmware}"
+                        else -> hint
                     })
                     if (busy) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text("$progress% · $stage", color = Accent)
                     } else {
-                        Text(stage, fontSize = 13.sp, color = TextDim)
-                        if (board == null) {
+                        if (ready) Text("HUNTWARE is running. No reinstall needed.", color = SuccessColor)
+                        if (connected && stage.isNotBlank() && (!ready || stage.startsWith("Failed") || stage.startsWith("Detection failed"))) {
+                            Text(stage, fontSize = 13.sp, color = if (stage.contains("fail", true)) WarningColor else TextDim)
+                        }
+                        if (connected && !ready && board == null) {
+                            TextButton(onClick = viewModel::retryHandshake) { Text("Retry handshake") }
+                        }
+                        var update by remember(ready) { mutableStateOf(false) }
+                        if (ready && board == null && !update) {
+                            if (profile?.allowsWroomUpdate == true) OutlinedButton(onClick = { update = true }) {
+                                Text("Update or reinstall…")
+                            }
+                        } else if (board == null) {
                             Text("Classic ESP32 · 2 or 4 MiB. Detect checks the chip without erasing. Keep USB connected through installation.")
                             if (!connected) Button(onClick = { viewModel.connectEsp32() }, enabled = !waiting) {
                                 Text(if (waiting) "Waiting for USB permission" else "Connect USB")
@@ -228,7 +247,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                             OutlinedButton(enabled = connected && profile?.chip != "ESP32-S3",
                                 onClick = { viewModel.detectBoard(manual) }) { Text("Detect ESP32") }
                             TextButton(onClick = {
-                                runCatching { uriHandler.openUri("https://github.com/n00rzday1-ship-it/NHSpectrum#web-flasher") }
+                                runCatching { uriHandler.openUri("https://n00rzday1-ship-it.github.io/NHSpectrum/") }
                             }) { Text("Web flasher for desktop") }
                         } else {
                             Text("Download mode held. Leave USB connected and release BOOT. No further button presses needed.", color = Accent)
@@ -255,7 +274,7 @@ fun TerminalScreen(viewModel: ScannerViewModel) {
                 }
             },
             confirmButton = {
-                Button(enabled = allowed, onClick = {
+                if (!ready && (!connected || selected != null || confirming)) Button(enabled = allowed, onClick = {
                     if (!confirming) confirming = true
                     else {
                         confirming = false

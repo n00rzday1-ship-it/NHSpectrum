@@ -26,6 +26,8 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
     val connected by viewModel.espConnected.collectAsStateWithLifecycle()
     val waiting by viewModel.espConnecting.collectAsStateWithLifecycle()
     val busy by viewModel.firmwareBusy.collectAsStateWithLifecycle()
+    val hint by viewModel.linkHint.collectAsStateWithLifecycle()
+    val board by viewModel.rom.collectAsStateWithLifecycle()
     val profile by viewModel.espProfile.collectAsStateWithLifecycle()
     var diagnostics by remember { mutableStateOf(emptyList<String>()) }
     fun refresh() {
@@ -68,8 +70,9 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
         FieldPanel("Companion") {
             Text(when {
                 busy -> "Firmware operation in progress"
-                profile != null -> "Protocol v1 · firmware-reported profile"
-                connected -> "Serial port open · unknown firmware or waiting for hello"
+                profile != null -> "HUNTWARE ready · protocol v1"
+                board != null -> "Download mode · open Console to finish or close"
+                connected -> hint
                 waiting -> "Waiting for USB permission"
                 else -> "Disconnected"
             }, color = if (profile != null) SuccessColor else TextDim)
@@ -77,6 +80,9 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
                 Text("${it.chip}  ·  ${it.firmware}", color = TextPrimary)
                 Text("Reported flash · ${it.capacity?.let { n -> "$n bytes" } ?: "unavailable"}", color = TextDim)
                 if (!it.allowsWroomUpdate) Text("Android updates unavailable for this profile", color = WarningColor)
+            }
+            if (connected && profile == null && board == null && !busy) {
+                OutlinedButton(onClick = viewModel::retryHandshake) { Text("Retry handshake") }
             }
             Button(onClick = openConsole) { Text("Console and firmware") }
             TextButton(onClick = openGuide) { Text("Field guide") }

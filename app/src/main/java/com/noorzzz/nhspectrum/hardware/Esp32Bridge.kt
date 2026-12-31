@@ -38,6 +38,27 @@ class Esp32Bridge(private val context: Context) {
     @Volatile private var generation = 0L
     private val management = EventWaterfall()
     internal fun events() = management.snapshot(android.os.SystemClock.elapsedRealtime())
+    private val hello = HelloWindow()
+    private val _linkHint = MutableStateFlow("")
+    val linkHint: StateFlow<String> = _linkHint
+
+    fun retryHandshake() = synchronized(receiveLock) {
+        if (!_isConnected.value || !readerActive || flashing || heldLoader != null || _isReady.value) return@synchronized
+        receiveLine.reset()
+        hello.restart(android.os.SystemClock.elapsedRealtime())
+        _linkHint.value = hello.hint
+        _incoming.tryEmit("Checking installed firmware · no flash changes")
+    }
+
+    private fun tick(session: Long) = synchronized(receiveLock) {
+        if (generation != session || !readerActive || flashing || heldLoader != null) return@synchronized
+        expireHeartbeat()
+        if (!_isReady.value && hello.poll(android.os.SystemClock.elapsedRealtime())) {
+            send("hello")
+            _linkHint.value = hello.hint
+        }
+    }
+
     private var lastHeartbeatMs = 0L
     fun expireHeartbeat() = synchronized(receiveLock) {
         if (_isReady.value && android.os.SystemClock.elapsedRealtime() - lastHeartbeatMs > 18000L) {
@@ -45,7 +66,8 @@ class Esp32Bridge(private val context: Context) {
             _profile.value = null
             _flashSizeBytes.value = null
             management.reset()
-            _incoming.tryEmit("Companion heartbeat expired · request hello to identify it again")
+            _incoming.tryEmit("Heartbeat expired · checking the firmware again")
+            retryHandshake()
         }
     }
     private val _rom = MutableStateFlow<BootReport?>(null)
@@ -203,8 +225,6 @@ class Esp32Bridge(private val context: Context) {
             startReader(selectedPort)
             _incoming.tryEmit("USB serial port open · 115200 8-N-1")
             _incoming.tryEmit("Verifying NHSpectrum protocol v1…")
-            // The ESP may have booted before Android opened the port. Request a fresh hello.
-            send("hello")
             Log.i(TAG, "USB serial opened for ${driver.device.deviceName}")
         } catch (e: Exception) {
             Log.e(TAG, "USB serial open failed", e)
@@ -224,15 +244,20 @@ class Esp32Bridge(private val context: Context) {
                         _incoming.tryEmit("Malformed or unsupported serial frame ignored")
                         return@accept
                     }
-                    if (json.optString("type") == "hello_ack") {
-                        val reported = CompanionProfile.parse(json.optInt("v"), json.optString("chip"),
-                            json.optString("firmware"), json.optLong("flash_size_bytes", 0L))
-                        management.reset()
+                    val type = json.optString("type")
+                    val identifiedStatus = type == "status" && json.has("chip") && json.has("firmware")
+                    if (type == "hello_ack" || identifiedStatus) {
+                        val reported = json.companionIdentity()
+                        if (type == "hello_ack" || _profile.value != reported) management.reset()
+                        hello.finish(if (reported == null) "Unsupported firmware profile" else "HUNTWARE ready")
+                        _linkHint.value = hello.hint
                         _profile.value = reported
                         _flashSizeBytes.value = reported?.capacity
                         _isReady.value = reported != null
                         if (reported == null) _incoming.tryEmit("Unknown companion firmware · updates blocked")
                     }
+                    if (!_isReady.value && type == "status" && !identifiedStatus &&
+                        hello.onStatus(android.os.SystemClock.elapsedRealtime())) send("hello")
                     if (_isReady.value && json.optString("type") in setOf("hello_ack", "status")) {
                         lastHeartbeatMs = android.os.SystemClock.elapsedRealtime()
                     }
@@ -249,6 +274,14 @@ class Esp32Bridge(private val context: Context) {
                         _incoming.tryEmit(line)
                     }
                 } else if (line.all { it.code in 32..126 }) {
+                    if (line.contains("waiting for download", true) || line.contains("DOWNLOAD_BOOT")) {
+                        _isReady.value = false
+                        _profile.value = null
+                        _flashSizeBytes.value = null
+                        management.reset()
+                        hello.finish("Download mode. Release BOOT and tap EN once to run firmware.")
+                        _linkHint.value = hello.hint
+                    }
                     _incoming.tryEmit("Serial · " + line.take(240))
                 }
             }
@@ -317,8 +350,8 @@ class Esp32Bridge(private val context: Context) {
         }
         val previousReader = ioExecutor
         ioExecutor = null
-        previousReader?.shutdownNow()
-        val loader = heldLoader ?: Esp32RomFlasher(selectedPort, manual) { isAttached(selectedPort) }
+        previousReader?.shutdown()
+        val loader = heldLoader ?: Esp32RomFlasher(selectedPort, manual, usbConnection) { isAttached(selectedPort) }
         var finished = false
         try {
             writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS)
@@ -341,12 +374,6 @@ class Esp32Bridge(private val context: Context) {
                 if (current && heldLoader == null) {
                     startReader(selectedPort)
                     if (!finished) _incoming.tryEmit("ROM session stopped. Press EN to restart the board.")
-                    if (finished) {
-                        writer.execute {
-                            android.os.SystemClock.sleep(1100)
-                            if (session == generation) send("hello")
-                        }
-                    }
                 }
             }
         }
@@ -382,17 +409,19 @@ class Esp32Bridge(private val context: Context) {
         // re-queues. Use the driver's bounded bulkTransfer path for this low-bandwidth
         // newline-delimited telemetry stream; a timeout with no data returns 0 and is normal.
         val session = generation
+        val connection = checkNotNull(usbConnection)
         readerActive = true
+        retryHandshake()
         ioExecutor = Executors.newSingleThreadExecutor().also { executor ->
             executor.submit {
                 val buffer = ByteArray(READ_BUFFER_BYTES)
                 try {
                     while (readerActive && generation == session && selectedPort.isOpen) {
-                        val count = selectedPort.readWithRecovery(buffer, 500) {
+                        tick(session)
+                        val count = selectedPort.readWithRecovery(buffer, 300, connection) {
                             readerActive && generation == session && isAttached(selectedPort)
                         }
                         if (count > 0) consumeBytes(buffer.copyOf(count), session)
-                        expireHeartbeat()
                     }
                 } catch (e: Exception) {
                     if (readerActive && generation == session) {
@@ -429,6 +458,7 @@ class Esp32Bridge(private val context: Context) {
         ioExecutor = null
         _isConnected.value = false
         synchronized(receiveLock) {
+            _linkHint.value = ""
             receiveLine.reset()
             management.reset()
             _isReady.value = false

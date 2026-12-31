@@ -20,3 +20,22 @@ internal inline fun readSerial(vid: Int, pid: Int, attached: () -> Boolean,
         }
     }
 }
+
+// Android returns -1 for a normal elapsed bulk timeout as well as for failures.
+// Only idle reads on the original, still-attached port may continue indefinitely.
+internal fun readCh340(timeout: Int, present: () -> Boolean, now: () -> Long,
+                       backoff: () -> Unit, read: () -> Int): Int {
+    repeat(3) { attempt ->
+        val start = now()
+        val count = read()
+        if (count > 0) return count
+        val elapsed = now() - start
+        if (!present()) throw IOException("CH340 USB disconnected")
+        if (elapsed >= timeout - minOf(20, timeout / 5)) return 0
+        if (attempt < 2) {
+            backoff()
+            if (!present()) throw IOException("CH340 USB disconnected")
+        }
+    }
+    throw IOException("CH340 read failed repeatedly. Check power and reconnect USB.")
+}

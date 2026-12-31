@@ -83,3 +83,47 @@ internal object FirmwareLayout {
         require(appFits) { "No matching application partition at 0x10000" }
     }
 }
+
+/** The reader drives retries so they cannot outlive the active USB session. */
+internal class HelloWindow {
+    private val attempts = longArrayOf(0, 600, 1500, 3300, 6100)
+    private var started = 0L
+    private var next = attempts.size
+    private var lastRequest = -30000L
+    var hint = ""
+        private set
+
+    fun restart(now: Long) {
+        started = now
+        next = 0
+        hint = "Checking HUNTWARE…"
+    }
+
+    fun finish(message: String) {
+        next = attempts.size
+        hint = message
+    }
+
+    fun poll(now: Long): Boolean {
+        if (next >= attempts.size) return false
+        if (now - started < attempts[next]) return false
+        lastRequest = now
+        next++
+        if (next == attempts.size) hint = "No identity yet. Release BOOT, tap EN once and retry."
+        return true
+    }
+
+    // Old firmware broadcasts anonymous status every five seconds. Ask once per
+    // interval for a full hello. A status frame alone never grants identity.
+    fun onStatus(now: Long): Boolean {
+        if (next < attempts.size || now - lastRequest < 15000L) return false
+        lastRequest = now
+        return true
+    }
+}
+
+internal fun org.json.JSONObject.companionIdentity(): CompanionProfile? {
+    if (optString("type") !in setOf("hello_ack", "status")) return null
+    return CompanionProfile.parse(optInt("v", -1), optString("chip"), optString("firmware"),
+        optLong("flash_size_bytes", 0L))
+}

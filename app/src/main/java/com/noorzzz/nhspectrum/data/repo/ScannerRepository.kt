@@ -46,6 +46,8 @@ class ScannerRepository(private val context: Context) {
     private val _bleStatus = MutableStateFlow("BLE scanner not started")
     val bleStatus: StateFlow<String> = _bleStatus.asStateFlow()
 
+    private val totals = SessionTotals()
+    internal val seen = totals.counts
     private val _snapshot = MutableStateFlow(ScanSnapshot())
     val snapshot: StateFlow<ScanSnapshot> = _snapshot.asStateFlow()
 
@@ -154,8 +156,10 @@ class ScannerRepository(private val context: Context) {
                     connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else null
                 )
 
+                totals.record(Source.BLE, exposedAddress)
                 // OpenDroneID BLE advertisements: service UUID 0xFFFA, app code 0x0D.
                 RemoteFrame.category(record?.getServiceData(ridUuid))?.let { category ->
+                    totals.record(Source.REMOTE_ID, exposedAddress)
                     val droneId = "BLE-RID:" + address
                     val drone = DroneSignal(droneId, "Remote ID · $category", result.rssi, now)
                     _snapshot.value = _snapshot.value.copy(
@@ -304,7 +308,10 @@ class ScannerRepository(private val context: Context) {
                         else -> null
                     }
                 )
-                if (measured >= (wifiCache[bssid]?.lastSeen ?: 0L)) wifiCache[bssid] = signal
+                if (measured >= (wifiCache[bssid]?.lastSeen ?: 0L)) {
+                    wifiCache[bssid] = signal
+                    totals.record(Source.WIFI, bssid)
+                }
                 batch += signal
             }
             val latest = results.maxOfOrNull { if (it.timestamp / 1000L <= elapsed) it.timestamp else 0L } ?: 0L
@@ -324,6 +331,7 @@ class ScannerRepository(private val context: Context) {
         try {
             modem.refresh { readings, status ->
                 if (request == cellGeneration) {
+                    totals.cells(readings)
                     _snapshot.value = _snapshot.value.copy(cell = readings)
                     _cellStatus.value = status
                 }
@@ -369,5 +377,8 @@ class ScannerRepository(private val context: Context) {
         _snapshot.value = ScanSnapshot()
     }
 
-    fun clearHistory() { _history.value = emptyList() }
+    fun clearHistory() {
+        _history.value = emptyList()
+        totals.reset()
+    }
 }

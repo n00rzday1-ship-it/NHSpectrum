@@ -1,6 +1,8 @@
 package com.noorzzz.nhspectrum
 
 import android.content.Context
+import com.noorzzz.nhspectrum.hardware.SerialLines
+import com.noorzzz.nhspectrum.hardware.companionIdentity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
@@ -22,11 +24,31 @@ class FieldSmokeTest {
         }
         ui.onNodeWithText("Allow access").assertIsDisplayed()
         ui.onNodeWithText("RADAR PAUSED").assertExists()
+        ui.onAllNodesWithText("Seen 0", useUnmergedTree = true).assertCountEquals(4)
     }
 
     private fun tab(title: String) {
         ui.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
         ui.waitForIdle()
+    }
+
+    @Test fun webFirmwareAndNewHeartbeatsRecognizeOnlyACompleteIdentity() {
+        val old = """{"v":1,"type":"hello_ack","seq":1,"uptime_ms":250,"firmware":"huntware-wroom32-1.0.0","flash_size_bytes":4194304,"chip":"ESP32-WROOM-32","usb_bridge":"CH340-or-compatible-UART","capabilities":["self_test"]}"""
+        val newer = old.replace("hello_ack","status").replace("1.0.0","1.0.1")
+        for (frame in listOf(old, newer)) {
+            val lines = SerialLines()
+            val results = mutableListOf<String>()
+            ("ets Jul 29\r\n" + frame + "\r\n").toByteArray().forEach { b ->
+                lines.accept(byteArrayOf(b), { fail() }) { if (it.startsWith("{")) results.add(it) }
+            }
+            val profile = JSONObject(results.single()).companionIdentity()
+            assertEquals(4194304, profile?.capacity)
+            assertTrue(profile?.allowsWroomUpdate == true)
+            assertNull(JSONObject(frame).put("v", 2).companionIdentity())
+            assertNull(JSONObject(frame).put("type","self_test").companionIdentity())
+            assertNull(JSONObject(frame).put("chip","other").companionIdentity())
+        }
+        assertNull(JSONObject("""{"type":"status","v":1,"uptime_ms":5000}""").companionIdentity())
     }
 
     @Test fun launcherUsesTheAdaptiveEmblem() {

@@ -133,6 +133,7 @@ private fun ScanSnapshot.readings() = buildList {
 fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit, spectrum: () -> Unit) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
+    val seen by vm.seen.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
     val wifi by vm.wifiStatus.collectAsStateWithLifecycle()
     val ble by vm.bleStatus.collectAsStateWithLifecycle()
@@ -179,6 +180,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                                 Text(" ${all.count { it.group == i }}", color = color, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             }
                             Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .7.sp)
+                            Text("Seen ${seen[i]}", color = color, fontSize = 11.sp, lineHeight = 14.sp)
                         }
                     }
                 }
@@ -187,14 +189,14 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Column(Modifier.weight(1f)) {
                     Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
                         fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (running) "Tap an icon for details" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
+                    Text(if (running) "Seen = distinct IDs this session" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
                 }
                 ScanButton(vm, start)
             }
             if (config.cellular && (filter == 2 || filter < 0) && snapshot.cell.isNotEmpty()) {
                 Text("CELL · ${snapshot.cell.servingLinks().size} serving · ${snapshot.cell.count { !it.signalOnly && !it.registered }} neighbors in Scan",
                     color = CellColor, fontSize = 12.sp)
-                Text("The phone reports cell signals. Physical tower count is unknown.", color = TextDim, fontSize = 11.sp)
+                Text("Seen includes identified neighbors. Physical tower count is unknown.", color = TextDim, fontSize = 11.sp)
             }
             if (filter == 2) {
                 CellSummary(snapshot.cell, config.cellular, running, cell, enableCell)
