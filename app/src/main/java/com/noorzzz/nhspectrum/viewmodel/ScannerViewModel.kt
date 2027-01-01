@@ -42,6 +42,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
 
     val snapshot = repo.snapshot
     internal val seen = repo.seen
+    private val countLog = com.noorzzz.nhspectrum.data.repo.CountLog(
+        application.getSharedPreferences("scan_counts", android.content.Context.MODE_PRIVATE))
+    internal val logged = countLog.counts
+    internal val scanLogOpen = MutableStateFlow(false)
     val wifiStatus = repo.wifiStatus
     val cellStatus = repo.cellStatus
     val history = repo.history
@@ -78,6 +82,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun clearReadings() {
         stopScanning()
         repo.clearHistory()
+        countLog.clear()
         esp32.clearEventHistory()
         previousStatus = null
         _terminalLines.value = listOf("Local history cleared")
@@ -112,6 +117,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private var previousStatus: String? = null
 
     init {
+        viewModelScope.launch { seen.collect { countLog.update(it) } }
         viewModelScope.launch {
             esp32.isConnected.collect { connected ->
                 if (!connected) {

@@ -23,8 +23,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ScanLogButton(vm: ScannerViewModel, title: String = "Scan log") {
-    var open by rememberSaveable { mutableStateOf(false) }
+internal fun ScanLogButton(vm: ScannerViewModel) {
+    TextButton(onClick = { vm.scanLogOpen.value = true }) { Text("Scan log") }
+}
+
+// The host stays composed while Android's document picker covers Radar or Map.
+@Composable
+internal fun ScanLogDialog(vm: ScannerViewModel) {
+    val open by vm.scanLogOpen.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -43,7 +49,6 @@ internal fun ScanLogButton(vm: ScannerViewModel, title: String = "Scan log") {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
-    TextButton(onClick = { open = true }) { Text(title) }
     if (!open) return
     if (confirm) {
         AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Clear scan log?") },
@@ -52,41 +57,46 @@ internal fun ScanLogButton(vm: ScannerViewModel, title: String = "Scan log") {
                 vm.clearReadings()
                 pending = null
                 confirm = false
-                open = false
+                vm.scanLogOpen.value = false
             }) { Text("Pause and clear", color = ThreatColor) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
         return
     }
+    val logged by vm.logged.collectAsStateWithLifecycle()
+    val recording by vm.wardriveState.collectAsStateWithLifecycle()
     val live by vm.snapshot.collectAsStateWithLifecycle()
     val seen by vm.seen.collectAsStateWithLifecycle()
     val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { !it.signalOnly }, live.drones.size)
-    AlertDialog(onDismissRequest = { open = false }, title = { Text("Scan log") },
+    AlertDialog(onDismissRequest = { vm.scanLogOpen.value = false }, title = { Text("Scan log") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row {
                 Text("Source", Modifier.weight(2f))
                 Text("Now", Modifier.weight(1f))
                 Text("Seen", Modifier.weight(1f))
+                Text("Log", Modifier.weight(1f))
             }
             HorizontalDivider()
             listOf("Wi-Fi","BLE","Cells","RID hints").forEachIndexed { index, label ->
                 Row {
                     Text(label, Modifier.weight(2f))
                     Text(counts[index].toString(), Modifier.weight(1f))
-                    Text(seen[index].toString(), Modifier.weight(1f), color = Accent)
+                    Text(seen[index].toString(), Modifier.weight(1f))
+                    Text(logged[index].toString(), Modifier.weight(1f), color = Accent)
                 }
             }
-            Text("Seen counts distinct IDs across scans until cleared or the app session ends. Changing IDs can count again. A + marks the limit.", fontSize = 13.sp)
+            Text("Seen counts IDs once per session. Log adds sessions until cleared. A new session or a changed ID can count the same device again. + means the limit was reached.", fontSize = 13.sp)
             Text("Cells include neighbors. RID hints are part of BLE. CSV saves counts only.", fontSize = 13.sp)
+            if (recording.isRecording) Text("Stop route recording to export counts.", color = WarningColor, fontSize = 13.sp)
             OutlinedButton(onClick = {
                 // The system picker backgrounds the app and can empty the live list.
-                pending = countsCsv(live,seen)
+                pending = countsCsv(live,seen,logged)
                 try { save.launch("NHSpectrum-counts.csv") }
                 catch (_: RuntimeException) {
                     pending = null
                     Toast.makeText(context, "File picker unavailable", Toast.LENGTH_SHORT).show()
                 }
-            }, enabled = pending == null, modifier = Modifier.fillMaxWidth()) { Text("Export counts CSV") }
+            }, enabled = pending == null && !recording.isRecording, modifier = Modifier.fillMaxWidth()) { Text("Export counts CSV") }
         } },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
+        confirmButton = { TextButton(onClick = { vm.scanLogOpen.value = false }) { Text("Done") } },
         dismissButton = { TextButton(onClick = { confirm = true }) { Text("Clear scan log", color = ThreatColor) } })
 }

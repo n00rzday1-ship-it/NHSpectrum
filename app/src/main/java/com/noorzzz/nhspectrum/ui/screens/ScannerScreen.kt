@@ -164,7 +164,6 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
     }
     'd' -> snapshot.drones.find { it.id == key.drop(1) }?.let { s ->
         Detail("Remote ID hint", "BLE · Bluetooth LE", listOf(
-            "Device hint" to iconHint(s.name, bleIcon(s.serviceUuids)).hintLabel(),
             "Frame" to s.model, "RSSI" to "${s.rssi} dBm",
             "Last seen" to formatTimestamp(s.lastSeen),
             "Identity" to "Unverified · no position or serial retained"

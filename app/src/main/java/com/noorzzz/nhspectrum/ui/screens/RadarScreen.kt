@@ -173,6 +173,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     val seen by vm.seen.collectAsStateWithLifecycle()
+    val logged by vm.logged.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
     val wifi by vm.wifiStatus.collectAsStateWithLifecycle()
     val ble by vm.bleStatus.collectAsStateWithLifecycle()
@@ -219,8 +220,9 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                                 Spacer(Modifier.width(4.dp))
                                 Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .4.sp)
                             }
-                            Text("Seen ${seen[i]}", color = color, fontSize = if (seen[i].count >= 1000) 12.sp else 14.sp,
-                                fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                            Text(logged[i].toString(), color = color, fontSize = if (logged[i].count >= 100000) 12.sp else 19.sp,
+                                fontWeight = FontWeight.Bold, lineHeight = 23.sp)
+                            Text("Seen ${seen[i]}", color = TextDim, fontSize = 11.sp, lineHeight = 14.sp)
                             Text("Now ${all.count { it.group == i }}", fontSize = 11.sp, lineHeight = 14.sp, color = TextPrimary)
                         }
                     }
@@ -230,7 +232,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Column(Modifier.weight(1f)) {
                     Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
                         fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (running) "Seen this session · live on radar" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
+                    Text(if (running) "Log total · Seen this session" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
                 }
                 ScanLogButton(vm)
                 ScanButton(vm, start)

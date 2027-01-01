@@ -1,6 +1,12 @@
 package com.noorzzz.nhspectrum
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import com.noorzzz.nhspectrum.ui.screens.FieldPanel
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
@@ -62,6 +68,37 @@ class RadioPanelsTest {
         ui.setContent { NHSpectrumTheme { Column { WaterfallChart(graph.snapshot(60_000)) } } }
         ui.onNodeWithText("46 deauth · 3 s").assertExists()
         ui.onNodeWithText("Peak 45/s").assertExists()
+    }
+
+    @Test fun waterfallScreenshotShowsChannelColorAndActivity() {
+        // Deterministic rendering fixture only. No device or actual scan data.
+        val graph = EventWaterfall()
+        graph.status(60_000L, "MONITOR", 6, 0)
+        var sequence = 1L
+        for (second in 1L..60L) {
+            if (second in 9L..17L || second in 28L..33L || second in 53L..60L) {
+                repeat(1 + (second*7 % 29).toInt()) {
+                    graph.event(second*1000L, sequence++, "DEAUTH", 6, -52)
+                }
+            }
+            if (second%5L == 0L) graph.event(second*1000L, sequence++, "DISASSOC", 6, -55)
+            if (second in 39L..46L) graph.event(second*1000L, sequence++, "DISASSOC", 11, -68)
+            if (second in 3L..6L) graph.event(second*1000L, sequence++, "DEAUTH", 1, -72)
+        }
+        val frame = graph.snapshot(60_000)
+        ui.setContent {
+            NHSpectrumTheme {
+                Column(Modifier.testTag("event-check").background(com.noorzzz.nhspectrum.ui.theme.Bg).padding(12.dp)) {
+                    FieldPanel("Deauth waterfall · Test data") { WaterfallChart(frame) }
+                }
+            }
+        }
+        val bitmap = ui.onNodeWithTag("event-check").captureToImage().asAndroidBitmap()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.openFileOutput("waterfall-partial.png", android.content.Context.MODE_PRIVATE).use {
+            org.junit.Assert.assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+        }
+        context.getFileStreamPath("waterfall-partial.png").renameTo(context.getFileStreamPath("waterfall-check.png"))
     }
 
     @Test fun firmwareOpensTheProjectSiteWithoutUsb() {

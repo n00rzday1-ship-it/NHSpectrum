@@ -99,9 +99,32 @@ class FieldSmokeTest {
         overview()
     }
 
+    @Test fun savedCountsSurviveRestartWithoutSavingIdentifiers() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("counts_test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val log = com.noorzzz.nhspectrum.data.repo.CountLog(prefs)
+        val source = com.noorzzz.nhspectrum.data.models.SessionTotals()
+        source.record(com.noorzzz.nhspectrum.data.models.Source.WIFI, "redacted-id")
+        log.update(source.counts.value)
+        log.update(source.counts.value)
+        assertEquals(1, log.counts.value.first().count)
+        assertTrue(prefs.all.values.all { it is Int || it is Boolean })
+        val reopened = com.noorzzz.nhspectrum.data.repo.CountLog(prefs)
+        assertEquals(1, reopened.counts.value.first().count)
+        reopened.update(source.counts.value)
+        assertEquals(2, reopened.counts.value.first().count)
+        reopened.clear()
+        assertTrue(prefs.all.isEmpty())
+        assertTrue(reopened.counts.value.all { it.count == 0 })
+    }
+
     @Test fun scanLogCanCancelClearAndReopenOnTheMap() {
         overview()
         ui.onNodeWithText("Scan log").performClick()
+        ui.onNodeWithText("Export counts CSV").assertHasClickAction()
+        ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         ui.onNodeWithText("Export counts CSV").assertHasClickAction()
         ui.onNodeWithText("Clear scan log").performClick()
         ui.onNodeWithText("Cancel").performClick()

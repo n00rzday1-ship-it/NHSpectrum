@@ -14,7 +14,6 @@ import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -249,7 +248,7 @@ class Esp32Bridge(private val context: Context) {
                         _profile.value = reported
                         _flashSizeBytes.value = reported?.capacity
                         _isReady.value = reported != null
-                        if (reported == null) _incoming.tryEmit("Unknown companion firmware · updates blocked")
+                        if (reported == null) _incoming.tryEmit("Unknown companion firmware · check compatibility")
                     }
                     if (!_isReady.value && type == "status" && !identifiedStatus &&
                         hello.onStatus(android.os.SystemClock.elapsedRealtime())) send("hello")

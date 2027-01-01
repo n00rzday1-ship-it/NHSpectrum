@@ -508,7 +508,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     MapSignalTotals(viewModel)
                     val sample = wardrive.fixes.lastOrNull()?.counts
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Cells incl. neighbors" else if (sample == null) "Waiting for a fresh route sample"
+                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · cells incl. neighbors" else if (sample == null) "Waiting for a fresh route sample"
                             else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
                             fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
                         ScanLogButton(viewModel)
@@ -650,15 +650,16 @@ private class DestinationMap(
 private fun MapSignalTotals(vm: ScannerViewModel) {
     val live by vm.snapshot.collectAsState()
     val seen by vm.seen.collectAsState()
+    val logged by vm.logged.collectAsState()
     val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { !it.signalOnly }, live.drones.size)
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         val names = listOf("Wi-Fi", "BLE", "Cell", "RID hints")
         val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
         names.forEachIndexed { index, name ->
             Column(Modifier.weight(1f)) {
-                Text("$name ${counts[index]}", color = colors[index], fontSize = 12.sp,
+                Text("$name ${logged[index]}", color = colors[index], fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-                Text("Seen ${seen[index]}", color = TextDim, fontSize = 11.sp, lineHeight = 14.sp)
+                Text("Now ${counts[index]} · Seen ${seen[index]}", color = TextDim, fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
     }

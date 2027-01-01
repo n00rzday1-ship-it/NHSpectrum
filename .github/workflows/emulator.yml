@@ -73,10 +73,25 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          # Copy the labelled test render before Gradle removes the app.
+          (
+            for i in $(seq 1 480); do
+              if adb shell run-as com.noorzzz.nhspectrum test -f files/waterfall-check.png >/dev/null 2>&1; then
+                adb exec-out run-as com.noorzzz.nhspectrum cat files/waterfall-check.png > waterfall-check.png
+                exit
+              fi
+              sleep 2
+            done
+          ) &
+          watcher=$!
           ./gradlew connectedDebugAndroidTest --max-workers 2 || {
             timeout 15 adb logcat -d -s AndroidRuntime:E TestRunner:E | tail -n 120 || true
             exit 1
           }
+          kill "$watcher" 2>/dev/null || true
+          if test -s waterfall-check.png; then
+            cp waterfall-check.png app/build/reports/androidTests/connected/
+          fi
       - name: Collect emulator diagnostics
         if: always()
         run: tail -n 50 emulator.log || true

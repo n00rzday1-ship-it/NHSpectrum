@@ -35,6 +35,7 @@ import com.noorzzz.nhspectrum.viewmodel.ScannerViewModel
 
 @Composable
 fun MainShell(vm: ScannerViewModel, usbEvent: Int, consumeUsb: () -> Unit) {
+    ScanLogDialog(vm)
     var openSpectrum by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
