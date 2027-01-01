@@ -35,7 +35,10 @@ class Esp32Bridge(private val context: Context) {
     val profile: StateFlow<CompanionProfile?> = _profile
     @Volatile private var generation = 0L
     private val management = EventWaterfall()
-    internal fun clearEventHistory() = management.clearEvents()
+    private val windows = BoardActivity()
+    private fun resetHistory() { management.reset(); windows.reset() }
+    internal fun clearEventHistory() { management.clearEvents(); windows.clearHistory() }
+    internal fun boardActivity() = windows.snapshot(android.os.SystemClock.elapsedRealtime())
     internal fun events() = management.snapshot(android.os.SystemClock.elapsedRealtime())
     private val hello = HelloWindow()
     private val _linkHint = MutableStateFlow("")
@@ -64,7 +67,7 @@ class Esp32Bridge(private val context: Context) {
             _isReady.value = false
             _profile.value = null
             _flashSizeBytes.value = null
-            management.reset()
+            resetHistory()
             _incoming.tryEmit("Heartbeat expired · checking the firmware again")
             retryHandshake()
         }
@@ -242,7 +245,7 @@ class Esp32Bridge(private val context: Context) {
                     val identifiedStatus = type == "status" && json.has("chip") && json.has("firmware")
                     if (type == "hello_ack" || identifiedStatus) {
                         val reported = json.companionIdentity()
-                        if (_profile.value != reported) management.reset()
+                        if (_profile.value != reported) resetHistory()
                         hello.finish(if (reported == null) "Unsupported firmware profile" else "HUNTWARE ready")
                         _linkHint.value = hello.hint
                         _profile.value = reported
@@ -259,6 +262,9 @@ class Esp32Bridge(private val context: Context) {
                     if (_isReady.value) {
                         if (_profile.value?.firmware?.startsWith("huntware-wroom32-health-") == false) {
                             val now = android.os.SystemClock.elapsedRealtime()
+                            if (_profile.value?.firmware == "huntware-wroom32-1.1.0")
+                                windows.accept(now,json)
+                            if (type == "radio_window") return@accept
                             when (json.optString("type")) {
                                 "status" -> management.status(now, json.optString("wifi_scan_state"),
                                     json.optInt("wifi_channel",-1), json.optLong("dropped_events",-1))
@@ -273,7 +279,7 @@ class Esp32Bridge(private val context: Context) {
                         _isReady.value = false
                         _profile.value = null
                         _flashSizeBytes.value = null
-                        management.reset()
+                        resetHistory()
                         hello.finish("Download mode. Release BOOT and tap EN once to run firmware.")
                         _linkHint.value = hello.hint
                     }
@@ -377,7 +383,7 @@ class Esp32Bridge(private val context: Context) {
         synchronized(receiveLock) {
             _linkHint.value = ""
             receiveLine.reset()
-            management.reset()
+            resetHistory()
             _isReady.value = false
             _profile.value = null
             _flashSizeBytes.value = null

@@ -72,6 +72,41 @@ class RadioHealthTest {
         }
         assertTrue(m.tick(time+200_000).warnings().isEmpty())
     }
+    @Test fun possibleTwinNeedsOneRealNameTwoDifferentIdsAndOpenAndProtected() {
+        val m = ActivityMonitor()
+        val open = wifi(1,"Test").copy(security="OPEN")
+        val secured = wifi(2,"Test")
+        for (other in listOf(secured.copy(bssid=open.bssid), secured.copy(ssid="test"),
+            secured.copy(security="Unknown"), secured.copy(security="OPEN"))) {
+            m.wifi(time,listOf(open,other))
+            assertTrue(m.tick(time).warnings().isEmpty())
+        }
+        m.wifi(time,listOf(open.copy(ssid="<hidden>"),secured.copy(ssid="<hidden>")))
+        assertTrue(m.tick(time).warnings().isEmpty())
+        m.wifi(time,listOf(open,secured))
+        val phone=m.tick(time)
+        assertTrue(phone.warnings().single().contains("Possible evil twin"))
+        assertFalse(phone.toString().contains("Test"))
+        val esp=RadioHealth(103,listOf(phone.samples.single().copy(second=103L,board=true)))
+        val both=phone.combined(esp)
+        assertTrue(both.warnings().single().startsWith("Phone + ESP32"))
+        assertEquals(listOf(2,2),both.samples.map { it.count })
+        assertTrue(both.copy(second=115).warnings().isEmpty())
+        assertTrue(phone.combined(RadioHealth(220)).samples.isEmpty())
+    }
+
+    @Test fun concurrentPatternsStaySeparateAndRepeatedSourcesDoNotInflateCounts() {
+        val phone=ActivitySample(40,false,18,-35,"BLE · Possible spam")
+        val esp=phone.copy(board=true,second=43,count=25)
+        val wifi=esp.copy(wifi=true,mixed=true,warning="Wi-Fi · Possible spam")
+        val health=RadioHealth(45,listOf(phone,esp,wifi))
+        assertEquals(3,health.warnings().size)
+        assertTrue(health.warnings().any { it.contains("Phone + ESP32 · BLE") })
+        assertTrue(health.warnings().none { it.contains("43 IDs") })
+        assertEquals(3,health.copy(second=52).warnings().size)
+        assertTrue(health.copy(second=52).warnings().none { it.contains("Phone") })
+    }
+
     @Test fun logLabelsStayLocalAndSummaryUsesFixedVocabulary() {
         val sample = ScanSnapshot(listOf(wifi(1,"=untrusted"),wifi(2).copy(security="=untrusted")),
             listOf(ble(1)),drones=listOf(DroneSignal("rid-private","sensitive",-42,time)))

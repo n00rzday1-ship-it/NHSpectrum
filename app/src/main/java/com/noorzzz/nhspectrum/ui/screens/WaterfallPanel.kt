@@ -49,6 +49,7 @@ internal fun WaterfallPanel(vm: ScannerViewModel) {
             delay(500L)
         }
     }
+    val radio = combinedActivity(vm)
     FieldPanel("Deauth waterfall") {
         val data = frame
         val state = data?.monitoring
@@ -56,6 +57,7 @@ internal fun WaterfallPanel(vm: ScannerViewModel) {
             health -> "Diagnostics firmware · radio disabled"
             !available -> "Connect HUNTWARE to view events."
             state == null -> "Waiting for fresh ESP32 status"
+            state && radio.phase?.startsWith("BLE") == true -> "BLE window · Wi-Fi paused"
             state -> "Listening · CH ${data?.channel}  /  2.4 GHz"
             else -> "Monitor stopped"
         }, color = if (state == true) SuccessColor else TextDim, fontSize = 13.sp)
@@ -75,8 +77,12 @@ internal fun WaterfallPanel(vm: ScannerViewModel) {
             })
         }
     }
-    val radio by vm.radioHealth.collectAsStateWithLifecycle()
-    FieldPanel("Wi-Fi & BLE activity") { ActivityChart(radio) }
+    FieldPanel("Wi-Fi & BLE activity") {
+        if (available && profile?.firmware != "huntware-wroom32-1.1.0") {
+            Text("Install HUNTWARE 1.1.0 for combined activity.", color = TextDim, fontSize = 12.sp)
+        }
+        ActivityChart(radio)
+    }
 }
 
 private val Deauth = Color(0xFFFF4558)

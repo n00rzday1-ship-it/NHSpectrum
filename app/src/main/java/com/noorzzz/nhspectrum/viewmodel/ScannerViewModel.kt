@@ -42,7 +42,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val bleStatus: StateFlow<String> = repo.bleStatus
 
     val snapshot = repo.snapshot
-    internal val radioHealth = repo.health
+    internal fun radioHealth() = repo.health.value.combined(esp32.boardActivity())
     internal val seen = repo.seen
     private val countLog = com.noorzzz.nhspectrum.data.repo.CountLog(
         application.getSharedPreferences("scan_counts", android.content.Context.MODE_PRIVATE))

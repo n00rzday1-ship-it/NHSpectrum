@@ -46,6 +46,77 @@ class RadioPanelsTest {
         ui.onNodeWithText("peak -44 dBm",substring=true).assertExists()
     }
 
+    @Test fun boardWindowsRequireLiveMatchingStatusAndConsistentHistogram() {
+        val bridge=com.noorzzz.nhspectrum.hardware.BoardActivity()
+        fun status(id:Int,phase:String) = org.json.JSONObject().put("v",1).put("type","status")
+            .put("seq",id).put("uptime_ms",id*1000).put("phase",phase).put("ble_ready",true)
+            .put("wifi_scan_state",if (phase=="STOPPED") "STOPPED" else "MONITOR").put("wifi_channel",6)
+        fun window(id:Int) = org.json.JSONObject().put("v",1).put("type","radio_window")
+            .put("seq",id).put("uptime_ms",id*1000).put("source","wifi").put("channel",6)
+            .put("count",14).put("peak",-44).put("flags",5)
+            .put("levels",org.json.JSONArray(List(20) { if (it==15) 14 else 0 }))
+        fun size(n:Int) = org.junit.Assert.assertEquals(n,bridge.snapshot(60_000).samples.size)
+        bridge.accept(60_000,window(2))
+        size(0)
+        bridge.accept(60_000,status(1,"WIFI"))
+        for (bad in listOf(window(2).put("channel",2),window(2).put("simulated",true),
+            window(2).put("peak",-85),window(2).put("count",12),window(2).put("count",14.1),
+            window(2).put("flags",9),window(2).put("levels",org.json.JSONArray()))) bridge.accept(60_000,bad)
+        size(0)
+        repeat(2) { bridge.accept(60_000,window(2)) }
+        size(1)
+        bridge.accept(60_000,status(3,"BLE"))
+        val ble=window(4).put("source","ble").put("channel",0)
+        bridge.accept(60_000,ble)
+        size(1)
+        bridge.accept(60_000,ble.put("flags",2))
+        size(2)
+        org.junit.Assert.assertTrue(bridge.snapshot(72_001).samples.isEmpty())
+        bridge.accept(60_000,status(5,"STOPPED"))
+        size(0)
+        bridge.accept(60_000,status(6,"WIFI"))
+        bridge.accept(60_000,window(7))
+        size(1)
+        bridge.accept(60_000,status(1,"WIFI"))
+        size(0)
+        bridge.accept(60_000,window(2))
+        bridge.clearHistory()
+        bridge.accept(60_000,window(2))
+        size(0)
+    }
+
+    @Test fun combinedActivityRendersSeparateReceiverLanesAndOneWarning() {
+        val rows = mutableListOf<com.noorzzz.nhspectrum.data.models.ActivitySample>()
+        for (i in 0..29) for (lane in 0..3) {
+            if (i%3==1 && lane==2) continue
+            val bins = List(20) { n ->
+                val d=kotlin.math.abs(n-11-((i+lane)%3))
+                if (d>5) 0 else 1 shl (5-d)
+            }
+            rows.add(com.noorzzz.nhspectrum.data.models.ActivitySample(
+                120L-i*4, lane<2, bins.sum(), -40+((i+lane)%3)*5, levels=bins,
+                board=lane%2==1, mixed=i==0 && lane<2))
+        }
+        val state=com.noorzzz.nhspectrum.data.models.RadioHealth(120,rows,"Wi-Fi · CH 6")
+        ui.setContent {
+            NHSpectrumTheme {
+                Column(Modifier.testTag("combined-check").background(com.noorzzz.nhspectrum.ui.theme.Bg).padding(12.dp)) {
+                    FieldPanel("Wi-Fi & BLE · Test data") {
+                        com.noorzzz.nhspectrum.ui.screens.ActivityChart(state)
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Phone + ESP32 · Possible evil twin",substring=true).assertIsDisplayed()
+        ui.onAllNodesWithText("ESP32").assertCountEquals(2)
+        val bitmap=ui.onNodeWithTag("combined-check").captureToImage().asAndroidBitmap()
+        val ctx=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.openFileOutput("activity-partial.png",android.content.Context.MODE_PRIVATE).use {
+            org.junit.Assert.assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+        }
+        ctx.getFileStreamPath("activity-partial.png").renameTo(ctx.getFileStreamPath("activity-check.png"))
+    }
+
     @Test fun simFreeNeighborIsVisibleWithoutPhonePermission() {
         val reading = ModemPolicy.reading("GSM","","",null,false,-85,"RSSI",1000,1000,cid=7)!!
         ui.setContent {

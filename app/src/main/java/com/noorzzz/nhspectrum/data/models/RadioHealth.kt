@@ -3,13 +3,47 @@ package com.noorzzz.nhspectrum.data.models
 /** One observation window. No addresses or advertised strings leave the reducer. */
 internal data class ActivitySample(
     val second: Long, val wifi: Boolean, val count: Int, val peak: Int,
-    val warning: String? = null, val levels: List<Int> = emptyList()
+    val warning: String? = null, val levels: List<Int> = emptyList(),
+    val board: Boolean = false, val mixed: Boolean = false, val channel: Int = 0
 )
 
-internal data class RadioHealth(val second: Long = 0, val samples: List<ActivitySample> = emptyList()) {
-    fun warnings() = listOf(true, false).mapNotNull { wifi ->
-        samples.lastOrNull { it.wifi == wifi && second - it.second in 0..11 && it.warning != null }?.warning
+internal data class RadioHealth(
+    val second: Long = 0, val samples: List<ActivitySample> = emptyList(), val phase: String? = null
+) {
+    // Coalesce matching *patterns*, never counts or inferred device identities.
+    fun warnings(): List<String> {
+        val recent = samples.filter { second - it.second in 0..11 }
+        val lines = mutableListOf<String>()
+        fun append(group: List<ActivitySample>, text: String) {
+            if (group.isEmpty()) return
+            val source = when {
+                group.all { it.board } -> "ESP32"
+                group.none { it.board } -> "Phone"
+                else -> "Phone + ESP32"
+            }
+            lines.add("$source · $text")
+        }
+        append(recent.filter { it.wifi && it.mixed }, "Possible evil twin · same Wi-Fi name, open and protected")
+        for (wifi in listOf(true,false)) {
+            val rows = recent.filter { it.wifi == wifi && it.warning != null }
+            for (loss in listOf(false,true)) {
+                val group = rows.filter { it.warning!!.contains("interference") == loss }
+                val last = group.lastOrNull() ?: continue
+                val radio = if (wifi) "Wi-Fi" else "BLE"
+                val text = when {
+                    loss -> "$radio · possible interference or jamming · two drops"
+                    group.any { it.board } && group.any { !it.board } -> "$radio · possible spam burst"
+                    else -> last.warning!!
+                }
+                append(group,text)
+            }
+        }
+        return lines
     }
+
+    fun combined(board: RadioHealth) = RadioHealth(board.second,
+        (samples + board.samples).filter { board.second - it.second in 0..119 }.sortedBy { it.second },
+        board.phase)
 }
 
 /** Compare completed Wi-Fi batches and non-overlapping, eight-second LE windows.
@@ -61,9 +95,15 @@ internal class ActivityMonitor {
         lastTick = 0
     }
     fun wifi(now: Long, rows: List<WifiSignal>) {
-        val values = rows.distinctBy { it.bssid.lowercase() }.filter { valid(it.bssid) }
-            .map { it.ssid to it.rssi }
-        if (values.isNotEmpty()) record(now, true, values) else wifiTrend.clear()
+        val fresh = rows.filter { valid(it.bssid) && it.rssi in -127..-1 }.distinctBy { it.bssid.lowercase() }
+        val mixed = fresh.filter { it.ssid.isNotBlank() && it.ssid.lowercase() !in hidden }
+            .groupBy { it.ssid }.values.any { group ->
+                group.any { it.security == "OPEN" } && group.any {
+                    it.security.contains("WPA",ignoreCase=true) || it.security == "WEP"
+                }
+            }
+        if (fresh.isNotEmpty()) record(now, true, fresh.map { it.ssid to it.rssi },mixed)
+        else wifiTrend.clear()
     }
     fun advertisement(time: Long, row: BleSignal) {
         if (row.paired || !valid(row.address) || row.rssi !in -127..-1) return
@@ -90,12 +130,12 @@ internal class ActivityMonitor {
         return RadioHealth(second, samples.toList())
     }
 
-    private fun record(now: Long, wifi: Boolean, rows: List<Pair<String,Int>>) {
+    private fun record(now: Long, wifi: Boolean, rows: List<Pair<String,Int>>, mixed: Boolean = false) {
         val second = now / 1000
         val label = if (wifi) "Wi-Fi" else "BLE"
         val trend = if (wifi) wifiTrend else bleTrend
         val peak = rows.maxOf { it.second }
-        val names = rows.filter { it.first.isNotBlank() && it.first != "<hidden>" && it.second >= -65 }
+        val names = rows.filter { it.first.isNotBlank() && it.first.lowercase() !in hidden && it.second >= -65 }
         val repeat = names.groupingBy { it.first.trim().lowercase() }.eachCount().values.maxOrNull() ?: 0
         val cluster = names.filter { it.second >= -55 && it.second >= peak - 10 }
         val distinct = cluster.map { it.first }.distinct().size
@@ -106,19 +146,20 @@ internal class ActivityMonitor {
                 "Unusual burst · many strong signals"
             else -> null
         }
-        if (pattern != null) trend.clear()
+        if (pattern != null || mixed) trend.clear()
         val warning = when {
             pattern != null -> "$label · $pattern"
-            trend.drop(second, rows.size, peak, wifi) -> "$label · sharp drop twice · possible interference"
+            !mixed && trend.drop(second, rows.size, peak, wifi) -> "$label · sharp drop twice · possible interference"
             else -> null
         }
         samples.removeAll { it.wifi == wifi && it.second == second }
         val levels = IntArray(20)
         rows.forEach { levels[((it.second + 120) / 5).coerceIn(0,19)]++ }
-        samples.add(ActivitySample(second, wifi, rows.size, peak, warning, levels.toList()))
+        samples.add(ActivitySample(second, wifi, rows.size, peak, warning, levels.toList(), mixed=mixed))
     }
 
     private companion object {
+        val hidden = setOf("<hidden>","<unknown ssid>","<unknown>")
         val masked = setOf("02:00:00:00:00:00","00:00:00:00:00:00","ff:ff:ff:ff:ff:ff","not exposed by android")
     }
 }
