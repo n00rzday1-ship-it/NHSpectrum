@@ -5,12 +5,38 @@ on:
     paths:
       - "firmware/esp32_nhspectrum_wroom32/**"
       - ".github/workflows/firmware-wroom.yml"
+      - "docs/index.html"
+      - "web/test/layout.cjs"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  flasher-layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            web/test
+            docs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test the exported flasher in Chrome with a simulated USB port
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node web/test/layout.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HUNTWARE-Layout
+          path: renders/*.png
+          retention-days: 14
+
   build-wroom32:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

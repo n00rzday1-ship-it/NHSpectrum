@@ -123,6 +123,16 @@ test("running firmware check recognizes the original hello and the new periodic 
     assert.equal(p.closed,true);
   }
 });
+test("1.1.0 status can identify the companion alongside activity messages", async () => {
+  const peer = serialPeer([
+    JSON.stringify({v:1,type:"radio_window",source:"ble",flags:1}) + "\n",
+    JSON.stringify({v:1,type:"status",phase:"BLE",ble_ready:true,chip:"ESP32-WROOM-32",
+      firmware:"huntware-wroom32-1.1.0"}) + "\n"
+  ]);
+  assert.equal(await checkRunning(peer,300),"huntware-wroom32-1.1.0");
+  assert.deepEqual(peer.writes,["hello\n"]);
+  assert.ok(peer.closed);
+});
 test("an anonymous status, unknown board or incomplete response never confirms a boot",async () => {
   const p = serialPeer(['{"v":1,"type":"status"}\n','{"v":1,"type":"hello_ack","chip":"other"}\n','{"v":1']);
   await assert.rejects(checkRunning(p,50),/No HUNTWARE identity/);
@@ -137,7 +147,7 @@ test("download mode gives restart guidance and releases serial",async () => {
 test("a phone without Web Serial can copy the fixed site link, including manual fallback",async () => {
   const html = fs.readFileSync(path.join(__dirname,"../public/index.html"),"utf8");
   const nodes = Object.fromEntries(Array.from(html.matchAll(/ id="([^"]+)"/g), m=>[m[1],{
-    hidden:false, textContent:"", children:[], querySelector(){return {setAttribute(){}}}, append(){ }
+    hidden:false, textContent:"", children:[], setAttribute(k,v){this[k]=v}, querySelector(){return {setAttribute(){}}}, append(){ }
   }]));
   nodes.desktopUrl.textContent = html.match(/id="desktopUrl">([^<]+)</)[1];
   let copied;
@@ -146,6 +156,10 @@ test("a phone without Web Serial can copy the fixed site link, including manual 
     document:{documentElement:{classList:{toggle(){},contains(){return false}}}, querySelector(){return {}},
       createElement(){return {append(){}}}, createTextNode(){return {}}, getElementById(id){return nodes[id]}}};
   require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,"../public/ui.js"),"utf8"),context);
+  assert.equal(nodes.theme["aria-label"],"Use black theme");
+  nodes.theme.onclick();
+  assert.equal(nodes.theme["aria-label"],"Use white theme");
+  assert.match(nodes.notice.textContent,/1\.1\.0/);
   assert.equal(nodes.controls.hidden,true);
   assert.equal(nodes.health.hidden,true);
   assert.equal(nodes.desktop.hidden,false);

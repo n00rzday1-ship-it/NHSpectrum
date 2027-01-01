@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<script>try { if (localStorage.getItem("light") === "false") document.documentElement.classList.add("dark"); } catch {}</script>
+<script>{
+  let dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches || false;
+  try {
+    const light = localStorage.getItem("light");
+    if (light === "true" || light === "false") dark = light === "false";
+  } catch {}
+  document.documentElement.classList.toggle("dark", dark);
+}</script>
 <title>ESP32 Flasher · NHSpectrum</title>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" type="image/png" href="logo.png">
@@ -31,9 +38,9 @@
 <main>
 <section class="workspace" aria-labelledby="title">
 <div class="copy">
-<div class="label">HUNTWARE <span>/</span> FIRMWARE</div>
+<div class="label"><i aria-hidden="true"></i> HUNTWARE <span>v1.1.0</span></div>
 <h1 id="title">ESP32 <span>Flasher</span></h1>
-<p id="description">Install HUNTWARE on a classic ESP32 over USB. Connect your board with a data cable, then select its serial port.</p>
+<p id="description">Connect a classic ESP32 with a USB data cable. Select its serial port to check the board and review the firmware before installing.</p>
 <div id="desktop" hidden>
 <button class="primary" id="copySite" type="button"><svg><use href="#copyIcon"/></svg><span>Copy flasher link</span></button>
 <p id="desktopUrl">https://n00rzday1-ship-it.github.io/NHSpectrum/</p>
@@ -53,8 +60,9 @@
 <div id="progress" hidden><div class="row"><strong id="stage">Preparing</strong><output id="pct">0%</output></div><progress max="100" value="0"></progress></div>
 </div>
 <div class="board">
+<div class="reticle" aria-hidden="true"></div>
 <img src="devkit.svg" alt="Classic ESP32 development board showing the USB port, EN and BOOT buttons">
-<div class="key"><span></span><span></span><span></span><span></span></div>
+<div class="key" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
 </div>
 <div class="specs">
 <div><span>Board</span><b id="chip">ESP32 Classic</b></div>
@@ -71,9 +79,10 @@
 <details id="help"><summary>Having trouble connecting?</summary>
 <p><b>Port missing or busy</b> · Try a USB data cable and close other apps or tabs using this port. For a CH340 adapter, select USB Serial or USB-SERIAL CH340. Use desktop Chrome or Edge in a separate window.</p>
 <p><b>Sync failed</b> · Enable Manual BOOT. While USB is connected, hold BOOT, tap EN once, release BOOT, then choose Connect ESP32. After detection, leave the buttons alone.</p>
+<p><b>Using the new radio alerts</b> · Pair NHSpectrum 0.16 with HUNTWARE 1.1.0. Connect in Term, then open Hardware and choose Start passive monitor. The board alternates Wi-Fi and BLE. A warning describes a pattern and cannot establish intent.</p>
 <p><b>Already flashed</b> · Release BOOT, tap EN once and select Check HUNTWARE. This asks for the running firmware version without entering the installer. On Android, use Term → Connect and Retry handshake.</p>
 <p><b>Write interrupted</b> · Restore stable power, enter Manual BOOT and start a fresh install. A partial write can leave the board unable to boot. After a verified install, tap EN if the board needs a restart.</p>
 <p><b>Unsupported board</b> · Only use an unprotected classic ESP32 with a standard flash layout. ESP32-S2, S3, C3 and other variants need their own firmware.</p></details>
-<footer><span>Created by Noorzzz</span><a href="https://github.com/n00rzday1-ship-it/NHSpectrum">GitHub</a><a href="THIRD_PARTY.txt">Licenses</a></footer>
+<footer><span>Created by Noorzzz/Hiddie</span><a href="https://github.com/n00rzday1-ship-it/NHSpectrum">GitHub</a><a href="THIRD_PARTY.txt">Licenses</a></footer>
 </main>
 </body></html>

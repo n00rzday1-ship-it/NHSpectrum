@@ -5,15 +5,18 @@ let link = null, writing = false;
 const serialAvailable = !!(window.isSecureContext && navigator.serial && crypto.subtle);
 const usable = serialAvailable && window.Espressif && window.HUNTWARE;
 
-function theme(light) {
+function theme(light,save=false) {
   document.documentElement.classList.toggle("dark", !light);
-  document.querySelector('meta[name="theme-color"]').content = light ? "#ffffff" : "#0c1c14";
+  document.querySelector('meta[name="theme-color"]').content = light ? "#ffffff" : "#000000";
   el("theme").querySelector("use").setAttribute("href", light ? "#moon" : "#sun");
-  el("theme").title = light ? "Use dark theme" : "Use light theme";
-  try { localStorage.setItem("light",String(light)); } catch {}
+  el("theme").title = light ? "Use black theme" : "Use white theme";
+  el("theme").setAttribute("aria-label",el("theme").title);
+  if (save) {
+    try { localStorage.setItem("light",String(light)); } catch {}
+  }
 }
 theme(!document.documentElement.classList.contains("dark"));
-el("theme").onclick = () => theme(document.documentElement.classList.contains("dark"));
+el("theme").onclick = () => theme(document.documentElement.classList.contains("dark"),true);
 function log(text,kind="") {
   const row = document.createElement("div");
   const time = document.createElement("time");
@@ -116,7 +119,10 @@ el("check").onclick = async () => {
     session.port = await navigator.serial.requestPort();
     log("Checking HUNTWARE at 115200 baud. Flash unchanged.");
     const name = await Flasher.checkRunning(session.port);
-    const result = "Board replied · " + name + ". Port released. In Android, open Term → Connect.";
+    const next = name === "huntware-wroom32-1.1.0" ?
+      "Open Term → Connect in NHSpectrum, then start the passive monitor in Hardware." :
+      "This installer includes 1.1.0 for combined Wi-Fi and BLE activity.";
+    const result = "Board replied · " + name + ". Port released. " + next;
     log(result,"success");
     notice(result,true);
   } catch (err) {
@@ -204,7 +210,7 @@ if (serialAvailable) navigator.serial.addEventListener("disconnect", event => {
 });
 updateControls(false);
 if (usable) {
-  log("Web Serial ready. Firmware packages loaded.","success");
+  log("Web Serial ready. HUNTWARE 1.1.0 loaded.","success");
   log("Waiting for a USB port. Detection leaves flash unchanged.");
 } else {
   if (serialAvailable) {
@@ -225,7 +231,7 @@ if (usable) {
       }
     };
     status("Desktop required");
-    notice("Already seeing HUNTWARE ready in the app? You can keep the installed firmware.", true);
+    notice("For combined Wi-Fi and BLE alerts, use HUNTWARE 1.1.0 with NHSpectrum 0.16.", true);
     log("USB flashing requires a secure browser with Web Serial.");
   }
 }
