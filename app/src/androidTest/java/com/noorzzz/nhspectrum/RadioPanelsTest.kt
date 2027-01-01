@@ -52,7 +52,43 @@ class RadioPanelsTest {
         }
         ui.onNodeWithText("CH 6 · -75 dBm",substring=true).assertExists()
         ui.runOnIdle { frame = graph.snapshot(121_000) }
-        ui.onNodeWithText("No frames in this window").assertExists()
+        ui.onNodeWithText("No events in the last minute.").assertExists()
+    }
+
+    @Test fun redBurstUsesReceivedFramesAndPeakPerSecond() {
+        val graph = EventWaterfall()
+        repeat(45) { graph.event(60_000, it.toLong(), "DEAUTH", 6, -52) }
+        graph.event(59_000, 45L, "DEAUTH", 1, -40)
+        ui.setContent { NHSpectrumTheme { Column { WaterfallChart(graph.snapshot(60_000)) } } }
+        ui.onNodeWithText("46 deauth · 3 s").assertExists()
+        ui.onNodeWithText("Peak 45/s").assertExists()
+    }
+
+    @Test fun firmwareOpensTheProjectSiteWithoutUsb() {
+        val opened = mutableListOf<String>()
+        val handler = object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) { opened.add(uri) }
+        }
+        ui.setContent {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) {
+                com.noorzzz.nhspectrum.ui.screens.WebFlasherButton()
+            }
+        }
+        ui.onNodeWithText("Firmware").performClick()
+        ui.runOnIdle { org.junit.Assert.assertEquals(listOf("https://n00rzday1-ship-it.github.io/NHSpectrum/"), opened) }
+    }
+
+    @Test fun explicitHintsAndUnknownNamesKeepTheirSource() {
+        val wifi = com.noorzzz.nhspectrum.ui.screens.RadioIcon.WIFI
+        val ble = com.noorzzz.nhspectrum.ui.screens.RadioIcon.BLE
+        for ((name,expected) in listOf("Office-TV" to "TV","Mesh 2" to "MESH","Car Kit" to "VEHICLE",
+            "My Watch" to "WEARABLE","BT Headset" to "HEADSET","Printer" to "PRINTER")) {
+            for (fallback in listOf(wifi, ble)) {
+                org.junit.Assert.assertEquals(expected, com.noorzzz.nhspectrum.ui.screens.iconHint(name,fallback).name)
+            }
+        }
+        org.junit.Assert.assertEquals(wifi, com.noorzzz.nhspectrum.ui.screens.iconHint("Carpet",wifi))
+        org.junit.Assert.assertEquals(ble, com.noorzzz.nhspectrum.ui.screens.iconHint("",ble))
     }
 
     @Test fun mutedLocatorHasVisibleSignalAndCloses() {

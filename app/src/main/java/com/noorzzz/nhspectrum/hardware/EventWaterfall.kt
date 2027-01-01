@@ -19,6 +19,14 @@ internal data class EventWindow(
     val deauth = bins.sumOf { it.deauth }
     val disassoc = bins.sumOf { it.disassoc }
     val peak = bins.maxOfOrNull { it.peakDbm }
+    val deauthByAge = IntArray(EventWaterfall.SECONDS).also { counts ->
+        bins.forEach { bin ->
+            val age = (second - bin.second).toInt()
+            if (age in counts.indices) counts[age] += bin.deauth
+        }
+    }
+    val peakRate = deauthByAge.maxOrNull() ?: 0
+    val channelPeaks = bins.groupBy { it.channel }.mapValues { (_, v) -> v.maxOf { it.peakDbm } }
 }
 
 /** Populated before terminal rendering, so console backpressure cannot distort the graph. */
@@ -30,6 +38,9 @@ internal class EventWaterfall {
     private var monitoring: Boolean? = null
     private var channel: Int? = null
     private var dropped: Long? = null
+
+    // Keep the source's sequence watermark and link state when only history is cleared.
+    @Synchronized fun clearEvents() { ring.fill(null) }
 
     @Synchronized fun reset() {
         ring.fill(null)

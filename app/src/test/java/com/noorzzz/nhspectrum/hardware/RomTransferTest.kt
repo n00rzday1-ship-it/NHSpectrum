@@ -10,7 +10,7 @@ import java.util.zip.ZipFile
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Exercises real Android framing, register probe, byte transfer and verification
+/** Exercises archived ROM framing, register probe, byte transfer and verification
  * against a test-only ROM peer. Never used by the app or a hardware connection. */
 class RomTransferTest {
     private class Peer(val mib: Int, val corrupt: Boolean = false) : RomWire {
@@ -115,7 +115,7 @@ class RomTransferTest {
     }
 
     private fun packageFor(mib: Int): List<Esp32Image> {
-        val path = File("src/main/assets/huntware-$mib.zip")
+        val path = File("../build/desktop-packages/huntware-$mib.zip")
         if (System.getenv("GITHUB_ACTIONS") != "true") org.junit.Assume.assumeTrue(path.exists())
         return ZipFile(path).use { zip ->
             val images = listOf("bootloader.bin" to 0x1000,"partitions.bin" to 0x8000,"firmware.bin" to 0x10000)
@@ -125,7 +125,7 @@ class RomTransferTest {
         }
     }
 
-    @Test fun bothBuiltInArchivesRoundTripThroughOneRomSession() {
+    @Test fun bothWebArchivesRoundTripThroughOneRomSession() {
         for (mib in listOf(2,4)) {
             val images = packageFor(mib)
             val peer = Peer(mib)

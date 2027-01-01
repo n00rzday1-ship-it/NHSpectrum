@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Test and package the desktop flasher with the APK's firmware
+      - name: Test and package the desktop flasher from the same build
         shell: bash
         run: |
           api="repos/$GH_REPO/actions"
@@ -88,14 +88,16 @@ jobs:
           echo "${digest#sha256:}  web-assets.zip" | sha256sum --check
           unzip -q web-assets.zip -d web-assets
           python - <<'PY'
-          import base64, io, json, os, pathlib, zipfile
+          import base64, hashlib, json, os, pathlib, zipfile
           images = json.loads(pathlib.Path("web-assets/firmware.js").read_text().split("=", 1)[1].rstrip(";"))
           with zipfile.ZipFile(os.environ["APK"]) as apk:
-              for size in ("2", "4"):
-                  with zipfile.ZipFile(io.BytesIO(apk.read(f"assets/huntware-{size}.zip"))) as bundle:
-                      for name in ("bootloader.bin", "partitions.bin", "firmware.bin"):
-                          assert bundle.read(name) == base64.b64decode(images[size][name]["data"], validate=True)
-          print("Both USB installers have identical firmware")
+              assert not any(name.startswith("assets/huntware-") for name in apk.namelist())
+          for size in ("2", "4"):
+              for name in ("bootloader.bin", "partitions.bin", "firmware.bin"):
+                  item = images[size][name]
+                  raw = base64.b64decode(item["data"], validate=True)
+                  assert raw and hashlib.sha256(raw).hexdigest() == item["sha256"]
+          print("Verified both web firmware packages and desktop-only distribution")
           PY
           env -u GH_TOKEN node --test checkout/web/test/device.test.cjs
           node --check checkout/web/public/ui.js

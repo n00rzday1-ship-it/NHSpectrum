@@ -6,7 +6,7 @@ from pathlib import Path
 import base64, hashlib, json, zipfile
 images = {}
 for size in (2, 4):
-    with zipfile.ZipFile(f'app/src/main/assets/huntware-{size}.zip') as archive:
+    with zipfile.ZipFile(f'build/desktop-packages/huntware-{size}.zip') as archive:
         images[size] = {}
         for file in ('bootloader.bin', 'partitions.bin', 'firmware.bin'):
             raw = archive.read(file)

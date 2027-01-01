@@ -50,3 +50,13 @@ internal class SessionTotals(private val limit: Int = 10000) {
         totals.value = ids.map { SeenCount() }
     }
 }
+
+/** Aggregate-only schema. No source strings, identifiers, coordinates or times. */
+internal fun countsCsv(now: ScanSnapshot, totals: List<SeenCount>): String = buildString {
+    require(totals.size == Source.values().size)
+    append("category,live,seen_this_session,capped\r\n")
+    val counts = listOf(now.wifi.size, now.ble.size, now.cell.count { !it.signalOnly }, now.drones.size)
+    listOf("wifi","ble","cell_including_neighbors","remote_id_hints_in_ble").forEachIndexed { i, category ->
+        append("$category,${counts[i]},${totals[i].count},${totals[i].capped}\r\n")
+    }
+}

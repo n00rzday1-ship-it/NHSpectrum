@@ -61,7 +61,7 @@ fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean, enableCell
                         item { Text("BLE advertisements", color = BleColor, fontWeight = FontWeight.Bold) }
                         item { Text(if (config.bluetooth) bleStatus else "Off", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) }
                         items(snapshot.ble, key = { it.id }) { s ->
-                            SignalCard(s.name.ifBlank { "Unnamed BLE device" }, (if (s.paired) "Paired · " else "") + (if (s.extended) "Extended" else "Legacy") + " · ${s.serviceUuids.size} services", "${s.rssi} dBm", BleColor, bleIcon(s.serviceUuids)) {
+                            SignalCard(s.name.ifBlank { "Unnamed BLE device" }, (if (s.paired) "Paired · " else "") + (if (s.extended) "Extended" else "Legacy") + " · ${s.serviceUuids.size} services", "${s.rssi} dBm", BleColor, iconHint(s.name, bleIcon(s.serviceUuids))) {
                                 selected = "b" + s.id
                             }
                         }
@@ -111,7 +111,8 @@ fun ScannerScreen(viewModel: ScannerViewModel, openSpectrum: Boolean, enableCell
 
 private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.firstOrNull()) {
     'w' -> snapshot.wifi.find { it.id == key.drop(1) }?.let { s ->
-        Detail(s.ssid.ifBlank { "Hidden Wi-Fi network" }, "WI-FI ACCESS POINT", listOf(
+        Detail(s.ssid.ifBlank { "Hidden Wi-Fi network" }, "Wi-Fi · access point", listOf(
+            "Device hint" to iconHint(s.ssid, RadioIcon.WIFI).hintLabel(),
             "SSID" to s.ssid.ifBlank { "Hidden" }, "BSSID" to s.bssid, "Advertised ciphers" to s.ciphers,
             "Frequency" to "${s.frequency} MHz", "Channel" to (s.channel.takeIf { it > 0 }?.toString() ?: "Unavailable"),
             "Band" to s.band, "Standard" to (s.standard ?: "Not reported"),
@@ -121,11 +122,12 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
         ))
     }
     'b' -> snapshot.ble.find { it.id == key.drop(1) }?.let { s ->
-        Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLUETOOTH LE", listOf(
+        Detail(s.name.ifBlank { "Unnamed BLE device" }, "BLE · Bluetooth LE", listOf(
+            "Device hint" to iconHint(s.name, bleIcon(s.serviceUuids)).hintLabel(),
             "Name" to s.name.ifBlank { "Not advertised" }, "Address" to s.address,
             "Paired here" to if (s.paired) "Yes" else "No bond reported",
             "Format" to if (s.extended) "Extended" else "Legacy",
-            "Service hint" to bleIcon(s.serviceUuids).name.lowercase().replaceFirstChar { it.uppercase() },
+            "Service hint" to bleIcon(s.serviceUuids).hintLabel(),
             "RSSI" to "${s.rssi} dBm", "TX power" to (s.txPower?.let { "$it dBm" } ?: "Not advertised"),
             "Advertised services" to s.serviceUuids.joinToString(", ").ifBlank { "None in advertisement" },
             "Advertised company IDs" to s.companyIds.joinToString(" · ") { "0x%04X".format(it) + " · " + ManufacturerIdRegistry.resolve(it).substringBefore(" (") }.ifBlank { "None in advertisement" },
@@ -161,7 +163,8 @@ private fun details(snapshot: ScanSnapshot, key: String): Detail? = when (key.fi
         })
     }
     'd' -> snapshot.drones.find { it.id == key.drop(1) }?.let { s ->
-        Detail("Remote ID hint", "BLUETOOTH LE", listOf(
+        Detail("Remote ID hint", "BLE · Bluetooth LE", listOf(
+            "Device hint" to iconHint(s.name, bleIcon(s.serviceUuids)).hintLabel(),
             "Frame" to s.model, "RSSI" to "${s.rssi} dBm",
             "Last seen" to formatTimestamp(s.lastSeen),
             "Identity" to "Unverified · no position or serial retained"
@@ -273,7 +276,7 @@ private fun WifiCard(sig: WifiSignal, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.size(36.dp).background(Panel2, RoundedCornerShape(8.dp))
             .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            RadioGlyph(RadioIcon.WIFI, accent)
+            RadioGlyph(iconHint(sig.ssid, RadioIcon.WIFI), accent)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

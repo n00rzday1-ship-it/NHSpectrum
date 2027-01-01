@@ -49,4 +49,20 @@ class EventWaterfallTest {
         assertTrue(graph.snapshot(60_003).bins.isEmpty())
         assertNull(graph.snapshot(60_003).channel)
     }
+
+    @Test fun clearKeepsLinkStateAndRateUsesTheBusiestSecondAcrossChannels() {
+        val log = EventWaterfall()
+        log.status(1000L,"MONITOR",1,2L)
+        log.event(1000L,1L,"DEAUTH",1,-60)
+        log.event(1100L,2L,"DEAUTH",2,-70)
+        log.event(1200L,3L,"DISASSOC",2,-40)
+        log.event(2300L,4L,"DEAUTH",1,-80)
+        val window = log.snapshot(2500L)
+        org.junit.Assert.assertEquals(2,window.peakRate)
+        org.junit.Assert.assertEquals(mapOf(1 to -60, 2 to -40),window.channelPeaks)
+        log.clearEvents()
+        log.event(2500L,4L,"DEAUTH",1,-80)
+        org.junit.Assert.assertEquals(0,log.snapshot(2700L).deauth)
+        org.junit.Assert.assertEquals(true,log.snapshot(2700L).monitoring)
+    }
 }

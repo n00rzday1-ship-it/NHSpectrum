@@ -1,11 +1,11 @@
-"""Build both HUNTWARE packages locally before assembling the Android preview."""
+"""Build both HUNTWARE packages locally for the desktop web flasher."""
 import pathlib
 import subprocess
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
 project = root / "firmware/esp32_nhspectrum_wroom32"
-out = root / "app/src/main/assets"
+out = root / "build/desktop-packages"
 out.mkdir(exist_ok=True, parents=True)
 for size, target in [(2, "esp32wroom32_2mb"), (4, "phone4")]:
     subprocess.run(["pio", "run", "-d", str(project), "-e", target], check=True)

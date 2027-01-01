@@ -316,9 +316,15 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         val map = mapView ?: return@LaunchedEffect
         if (hasFix) {
             val point = GeoPoint(latitude, longitude)
-            // Keep the original osmdroid pin marker used by the earlier working map.
             val marker = userMarker ?: Marker(map).apply {
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                val density = context.resources.displayMetrics.density
+                icon = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setSize((20*density).toInt(), (20*density).toInt())
+                    setColor(AndroidColor.rgb(12, 114, 245))
+                    setStroke((3*density).toInt(), AndroidColor.WHITE)
+                }
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 title = "NHSpectrum · Live GPS location"
             }.also {
                 map.overlays.add(it)
@@ -456,6 +462,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 if (hasFix) {
                     MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
                     MapHud("${speed ?: "Speed —"} · ${if (followLocation) "Following" else "Follow paused"}")
+                    if (running) ReceiverIcons(viewModel)
                 }
                 else if (gpsStatus.contains("PERMISSION")) {
                     Button(onClick = { requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -501,9 +508,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     MapSignalTotals(viewModel)
                     val sample = wardrive.fixes.lastOrNull()?.counts
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Scan active · session totals" else if (sample == null) "Waiting for a fresh route sample"
+                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Cells incl. neighbors" else if (sample == null) "Waiting for a fresh route sample"
                             else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
                             fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
+                        ScanLogButton(viewModel)
                         ScanButton(viewModel, startScan)
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -523,7 +531,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                             }
                         ) { Text(if (destination != null) "Unpin" else "Pin center") }
                         TextButton(onClick = { confirmClear = true },
-                            enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear") }
+                            enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear route") }
                     }
                     val saved = wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData
                     Button(onClick = {
@@ -643,12 +651,11 @@ private fun MapSignalTotals(vm: ScannerViewModel) {
     val live by vm.snapshot.collectAsState()
     val seen by vm.seen.collectAsState()
     val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { !it.signalOnly }, live.drones.size)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         val names = listOf("Wi-Fi", "BLE", "Cell", "RID hints")
         val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
         names.forEachIndexed { index, name ->
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("$name ${counts[index]}", color = colors[index], fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
                 Text("Seen ${seen[index]}", color = TextDim, fontSize = 11.sp, lineHeight = 14.sp)

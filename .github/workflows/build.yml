@@ -68,10 +68,8 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           with ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
-              for size in (2, 4):
-                  name = f"assets/huntware-{size}.zip"
-                  assert apk.read(name) == Path("app/src/main", name).read_bytes()
-                  print("Verified bundled firmware", name)
+              assert not any(name.startswith("assets/huntware-") for name in apk.namelist())
+              print("Verified desktop-only firmware packaging")
           PY
           APK_SIZE=$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)
           echo "Complete NHSpectrum APK built: $APK_SIZE bytes"

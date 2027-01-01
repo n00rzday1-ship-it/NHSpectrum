@@ -64,11 +64,40 @@ internal fun Choices(options: List<String>, selected: Int, onChange: (Int) -> Un
     }
 }
 
-internal enum class RadioIcon { WIFI, BLE, CELL, DRONE, HEART, FITNESS, THERMOMETER, HID, AUDIO, WEATHER, CYCLING, BEACON }
+internal enum class RadioIcon { WIFI, BLE, CELL, DRONE, HEART, FITNESS, THERMOMETER, HID, AUDIO, WEATHER, CYCLING, BEACON,
+    TV, HEADSET, WEARABLE, VEHICLE, MESH, SPEAKER, PRINTER, PHONE, CAMERA, COMPUTER
+}
+
+// A display hint from the advertised name. Never use this for identity or counts.
+private val separators = Regex("[^a-z0-9]+")
+internal fun iconHint(name: String, fallback: RadioIcon): RadioIcon {
+    val words = name.lowercase().split(separators)
+    return when {
+        words.any { it in listOf("tv", "smarttv", "television", "chromecast") } -> RadioIcon.TV
+        words.any { it in listOf("headset","headphones","earbuds","earphones","airpods","buds") } -> RadioIcon.HEADSET
+        words.any { it in listOf("watch","smartwatch","wearable","fitbit","wristband") } -> RadioIcon.WEARABLE
+        words.any { it in listOf("car","carplay","vehicle","carkit","automotive") } -> RadioIcon.VEHICLE
+        "mesh" in words -> RadioIcon.MESH
+        "speaker" in words || "soundbar" in words -> RadioIcon.SPEAKER
+        "printer" in words -> RadioIcon.PRINTER
+        "phone" in words || "iphone" in words || "smartphone" in words -> RadioIcon.PHONE
+        "camera" in words || "webcam" in words -> RadioIcon.CAMERA
+        "desktop" in words || "laptop" in words || "macbook" in words -> RadioIcon.COMPUTER
+        else -> fallback
+    }
+}
+
+internal fun RadioIcon.hintLabel(): String = when (this) {
+    RadioIcon.TV -> "TV"
+    RadioIcon.HID -> "Keyboard / input"
+    RadioIcon.WIFI, RadioIcon.BLE -> "Unknown"
+    else -> name.lowercase().replaceFirstChar { it.uppercase() }
+}
 
 internal fun bleIcon(services: List<String>): RadioIcon {
     fun has(id: String) = services.any { it.equals("0000$id-0000-1000-8000-00805f9b34fb", true) }
     return when {
+        has("1827") || has("1828") -> RadioIcon.MESH
         has("180d") -> RadioIcon.HEART
         has("1816") || has("1818") -> RadioIcon.CYCLING
         has("1826") || has("1814") -> RadioIcon.FITNESS
@@ -106,6 +135,16 @@ internal fun RadioGlyph(kind: RadioIcon, color: Color, modifier: Modifier = Modi
         RadioIcon.WEATHER -> Icons.Outlined.Cloud
         RadioIcon.CYCLING -> Icons.AutoMirrored.Outlined.DirectionsBike
         RadioIcon.BEACON -> Icons.Outlined.Sensors
+        RadioIcon.TV -> Icons.Outlined.Tv
+        RadioIcon.HEADSET -> Icons.Outlined.Headset
+        RadioIcon.WEARABLE -> Icons.Outlined.Watch
+        RadioIcon.VEHICLE -> Icons.Outlined.DirectionsCar
+        RadioIcon.MESH -> Icons.Outlined.Hub
+        RadioIcon.SPEAKER -> Icons.Outlined.Speaker
+        RadioIcon.PRINTER -> Icons.Outlined.Print
+        RadioIcon.PHONE -> Icons.Outlined.Smartphone
+        RadioIcon.CAMERA -> Icons.Outlined.CameraAlt
+        RadioIcon.COMPUTER -> Icons.Outlined.Laptop
         else -> Icons.Outlined.Bluetooth
     }
     Icon(glyph, null, modifier, tint = color)
@@ -120,9 +159,9 @@ private val labels = listOf("WI-FI","BLE","CELL","DRONE")
 
 private fun ScanSnapshot.readings() = buildList {
     wifi.forEach { add(Reading(0, "w"+it.id, it.ssid.ifBlank { "Hidden network" },
-        "${it.band} · CH ${it.channel.takeIf { n -> n > 0 } ?: "—"} · ${it.security}", RadioIcon.WIFI, it.rssi, it.lastSeen)) }
+        "${it.band} · CH ${it.channel.takeIf { n -> n > 0 } ?: "—"} · ${it.security}", iconHint(it.ssid, RadioIcon.WIFI), it.rssi, it.lastSeen)) }
     ble.sortedByDescending { it.paired }.forEach { add(Reading(1, "b"+it.id, it.name.ifBlank { "Bluetooth LE" },
-        "${if (it.paired) "Paired BLE" else "BLE"} · ${it.serviceUuids.size} advertised services", bleIcon(it.serviceUuids), it.rssi, it.lastSeen)) }
+        "${if (it.paired) "Paired · " else ""}${it.serviceUuids.size} advertised services", iconHint(it.name, bleIcon(it.serviceUuids)), it.rssi, it.lastSeen)) }
     cell.servingLinks().forEach { add(Reading(2, "c"+it.id, it.heading,
         "${it.role} · ${it.metric}", RadioIcon.CELL, it.powerDbm, it.lastSeen)) }
     drones.forEach { add(Reading(3, "d"+it.id, it.model, "Remote ID hint · unverified BLE subset",
@@ -176,11 +215,13 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                         color = if (filter == i) color.copy(alpha = .18f) else Panel) {
                         Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioGlyph(RadioIcon.values()[i], color, Modifier.size(16.dp))
-                                Text(" ${all.count { it.group == i }}", color = color, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                RadioGlyph(RadioIcon.values()[i], color, Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .4.sp)
                             }
-                            Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .7.sp)
-                            Text("Seen ${seen[i]}", color = color, fontSize = 11.sp, lineHeight = 14.sp)
+                            Text("Seen ${seen[i]}", color = color, fontSize = if (seen[i].count >= 1000) 12.sp else 14.sp,
+                                fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                            Text("Now ${all.count { it.group == i }}", fontSize = 11.sp, lineHeight = 14.sp, color = TextPrimary)
                         }
                     }
                 }
@@ -189,8 +230,9 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Column(Modifier.weight(1f)) {
                     Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
                         fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (running) "Seen = distinct IDs this session" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
+                    Text(if (running) "Seen this session · live on radar" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
                 }
+                ScanLogButton(vm)
                 ScanButton(vm, start)
             }
             if (config.cellular && (filter == 2 || filter < 0) && snapshot.cell.isNotEmpty()) {
@@ -223,6 +265,12 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                         RadioGlyph(selected.icon, colors[selected.group])
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text(selected.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextPrimary)
+                            if (selected.group < 2) {
+                                val hint = selected.icon.hintLabel()
+                                val source = if (selected.group == 0) "Wi-Fi" else "BLE"
+                                Text(if (hint == "Unknown") source else "$source · $hint hint",
+                                    color = colors[selected.group], fontSize = 11.sp)
+                            }
                             Text(selected.detail, color = TextDim, fontSize = 12.sp)
                             Text("View details  ›", color = Accent, fontSize = 12.sp)
                         }
@@ -247,7 +295,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Text("${current+1} / $pages · ${filtered.size} readings", color = TextDim, fontSize = 12.sp)
                 TextButton(enabled = current+1 < pages, onClick = { page = current + 1; picked = null }) { Text("Next") }
             }
-            Text("Stronger signals sit closer to center. Angles separate icons and do not indicate direction.",
+            Text("Stronger signals sit nearer the center. Icons are hints. Angles separate readings.",
                 fontSize = 12.sp, lineHeight = 16.sp, color = TextDim, modifier = Modifier.padding(vertical = 8.dp))
             if (config.wifi) {
                 val band = remember(snapshot.wifi) {
@@ -262,7 +310,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                             Text(if (peaks.isEmpty()) "›" else "${band.title}   ›", color = TextDim)
                         }
                         if (peaks.isNotEmpty()) SpectrumGraph(peaks, band, WifiColor, null, true)
-                        Text(if (peaks.isEmpty()) wifi else "${peaks.sumOf { it.count }} readings · peak ${peaks.maxOf { it.dbm }} dBm",
+                        Text(if (peaks.isEmpty()) wifi else "${peaks.sumOf { it.count }} ${if (peaks.sumOf { it.count } == 1) "reading" else "readings"} · peak ${peaks.maxOf { it.dbm }} dBm",
                             color = TextDim, fontSize = 12.sp)
                     }
                 }
@@ -360,4 +408,36 @@ private fun trueHeading(vm: ScannerViewModel): Double? {
         onDispose { manager?.unregisterListener(listener) }
     }
     return if (declination != null) magnetic?.plus(declination.toDouble()) else null
+}
+
+/** Live groups beside the receiver HUD, independent of map projection and direction. */
+@Composable
+internal fun ReceiverIcons(vm: ScannerViewModel) {
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val groups = remember(snapshot) {
+        snapshot.readings().groupingBy { it.group to it.icon }.eachCount().entries.sortedByDescending { it.value }
+    }
+    if (groups.isEmpty()) return
+    Surface(shape = MaterialTheme.shapes.medium, color = Panel.copy(alpha = .96f)) {
+        Row(Modifier.widthIn(max = 290.dp).horizontalScroll(rememberScrollState()).padding(9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Nearby", color = TextPrimary, fontSize = 12.sp)
+            groups.forEach { (key, count) ->
+                val (source, kind) = key
+                val hint = kind.hintLabel()
+                var explain by remember(source,kind) { mutableStateOf(false) }
+                Box {
+                    Row(Modifier.clickable { explain = true }.padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioGlyph(kind, colors[source], Modifier.size(18.dp))
+                        Text(" $count", color = colors[source], fontSize = 12.sp)
+                    }
+                    DropdownMenu(expanded = explain, onDismissRequest = { explain = false }) {
+                        Text(labels[source] + if (hint == "Unknown" || source > 1) "" else " · $hint hint",
+                            modifier = Modifier.padding(horizontal = 14.dp))
+                    }
+                }
+            }
+        }
+    }
 }

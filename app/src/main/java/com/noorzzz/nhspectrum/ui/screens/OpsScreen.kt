@@ -25,9 +25,7 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
     val inventory by viewModel.usbInventory.collectAsStateWithLifecycle()
     val connected by viewModel.espConnected.collectAsStateWithLifecycle()
     val waiting by viewModel.espConnecting.collectAsStateWithLifecycle()
-    val busy by viewModel.firmwareBusy.collectAsStateWithLifecycle()
     val hint by viewModel.linkHint.collectAsStateWithLifecycle()
-    val board by viewModel.rom.collectAsStateWithLifecycle()
     val profile by viewModel.espProfile.collectAsStateWithLifecycle()
     var diagnostics by remember { mutableStateOf(emptyList<String>()) }
     fun refresh() {
@@ -61,17 +59,15 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
                 if (item.driver != null) {
                     Text(if (item.granted) "USB permission granted" else "Permission required", color = TextDim)
                     OutlinedButton(onClick = { viewModel.connectEsp32(item.id) },
-                        enabled = !connected && !waiting && !busy) { Text("Connect serial device") }
+                        enabled = !connected && !waiting) { Text("Connect serial device") }
                 }
             }
-            Text("A USB ID alone cannot confirm a chipset or Android driver. External Wi-Fi and SDR data are unsupported.", fontSize = 13.sp, color = TextDim)
+            Text("Connect with BOOT released. The board reports its firmware over USB.", fontSize = 13.sp, color = TextDim)
             TextButton(onClick = { refresh() }) { Text("Refresh diagnostics") }
         }
         FieldPanel("Companion") {
             Text(when {
-                busy -> "Firmware operation in progress"
                 profile != null -> "HUNTWARE ready · protocol v1"
-                board != null -> "Download mode · open Console to finish or close"
                 connected -> hint
                 waiting -> "Waiting for USB permission"
                 else -> "Disconnected"
@@ -79,18 +75,25 @@ fun OpsScreen(viewModel: ScannerViewModel, openGuide: () -> Unit, openConsole: (
             profile?.let {
                 Text("${it.chip}  ·  ${it.firmware}", color = TextPrimary)
                 Text("Reported flash · ${it.capacity?.let { n -> "$n bytes" } ?: "unavailable"}", color = TextDim)
-                if (!it.allowsWroomUpdate) Text("Android updates unavailable for this profile", color = WarningColor)
             }
-            if (connected && profile == null && board == null && !busy) {
+            if (connected && profile == null) {
                 OutlinedButton(onClick = viewModel::retryHandshake) { Text("Retry handshake") }
             }
-            Button(onClick = openConsole) { Text("Console and firmware") }
+            Button(onClick = openConsole) { Text("Open console") }
             TextButton(onClick = openGuide) { Text("Field guide") }
-            if (connected || waiting) OutlinedButton(onClick = viewModel::disconnectEsp32, enabled = !busy) {
+            if (connected || waiting) OutlinedButton(onClick = viewModel::disconnectEsp32) {
                 Text(if (waiting) "Cancel connection" else "Disconnect")
             }
         }
         WaterfallPanel(viewModel)
+        FieldPanel("Firmware updates") {
+            Text("Connect the ESP32 to a computer and open the link in Chrome or Edge. A working board can stay on its current version.",
+                color = TextDim, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                WebFlasherButton("Open web flasher")
+                CopyFlasherLink()
+            }
+        }
         FieldPanel("${Build.MANUFACTURER} ${Build.MODEL}") {
             Text("Android ${Build.VERSION.RELEASE}  /  NHSpectrum ${BuildConfig.VERSION_NAME}", color = Accent)
             diagnostics.forEach { Text(it, fontSize = 14.sp, color = TextDim) }

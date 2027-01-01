@@ -159,9 +159,7 @@ fun SettingsScreen(vm: ScannerViewModel) {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:" + context.packageName)))
             }) { Text(stringResource(R.string.permissions)) }
-            TextButton(onClick = { vm.clearReadings()
-                Toast.makeText(context, "Scans paused and memory cleared", Toast.LENGTH_SHORT).show()
-            }) { Text(stringResource(R.string.clear_readings)) }
+            ScanLogButton(vm)
             Text(stringResource(R.string.clear_note), color = TextDim, fontSize = 13.sp)
             SettingsRow(stringResource(R.string.settings_disclaimer), stringResource(R.string.settings_view), Modifier.clickable { showDisclaimer = true })
             Text(stringResource(R.string.settings_privacy_help), color = TextMuted, fontSize = 13.sp)

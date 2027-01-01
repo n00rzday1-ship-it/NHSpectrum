@@ -7,6 +7,7 @@ import com.noorzzz.nhspectrum.app.LocalGuide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,7 +44,8 @@ fun GuideScreen(vm: ScannerViewModel) {
             try {
                 LocalGuide.install(context, uri)
                 installed = true
-                info = "Model copied · compatibility checked when you ask"
+                useAi = false
+                info = "Model saved. Open AI model → Use for this session, then ask a question."
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { info = "Import failed. Check format, size and available storage." }
             finally { busy = false }
@@ -55,8 +57,9 @@ fun GuideScreen(vm: ScannerViewModel) {
         if (question.isEmpty()) return
         val q = question.lowercase()
         val reply = when {
+            "waterfall" in q || "deauth" in q -> "Red marks count deauth frames received in the last minute. Orange marks show disassociations. A frame alone cannot confirm an attack."
             "usb" in q || "esp" in q || "firmware" in q ->
-                if (ready) "The connected firmware reports protocol v1. Read the chip profile and flash capacity in Hardware before considering updates."
+                if (ready) "HUNTWARE is connected. No reinstall is required for this link. Firmware opens the desktop web flasher."
                 else "No firmware handshake. Check OTG support, a data cable and power. Open Hardware to review driver and permission status."
             "gps" in q || "map" in q -> "Long-press the map to pin a destination. The dashed line points directly to it. Allow scan access to include aggregate readings. Recording requires precise location and a fresh fix within ±25 m. Offline coverage depends on cached tiles."
             "radar" in q || "distance" in q -> "Stronger signals appear near the center. The red arrow points to your chosen map pin. Strength alone cannot measure distance or direction."
@@ -92,8 +95,11 @@ fun GuideScreen(vm: ScannerViewModel) {
         }
         if (info.isNotEmpty()) Text(info, color = TextDim, fontSize = 12.sp)
         if (manage) AlertDialog(onDismissRequest = { manage = false }, title = { Text("On-device AI") },
-            text = { Column {
-                Text("Optional. Choose a trusted, compatible LiteRT-LM text model up to 3 GiB. Larger models may exceed phone memory. Only your question and the built-in answer go to the local model. No cloud fallback.")
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Try a topic below for an instant offline answer.")
+                Text("For extra explanations, choose a trusted .litertlm text model up to 3 GiB. Smaller models use less memory.")
+                Text("After import, open AI model again, enable Use for this session and tap Done. Try “What does the waterfall show?”")
+                Text("The model uses your question and the guide answer on this phone. No cloud service.")
                 if (installed) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Use for this session", Modifier.weight(1f))
@@ -127,7 +133,7 @@ fun GuideScreen(vm: ScannerViewModel) {
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Scan status","GPS","USB","Radar","Spectrum","Security").forEach {
+            listOf("Scan status","GPS","USB","Waterfall","Radar","Spectrum","Security").forEach {
                 AssistChip(onClick = { ask(it) }, label = { Text(it) })
             }
         }
