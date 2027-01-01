@@ -8,7 +8,7 @@ Choose **Check HUNTWARE** with BOOT released. The page opens the selected port a
 
 ## Build from the repository root
 
-Use Python 3.12 with PlatformIO, Node 24 and npm.
+Use Python 3.12 with PlatformIO, g++ with UBSan, Node 24 and npm. The bundle script runs the host detector checks before compiling both images.
 
 ```sh
 python tools/bundle_companion.py
@@ -26,8 +26,16 @@ Open the local page in desktop Chrome or Edge or deploy the contents of `dist` o
 
 The export command embeds the same code, artwork, licenses and two firmware packages into `docs/index.html`. Open the downloaded file in desktop Chrome or Edge. The file makes no external requests to load the installer. To publish with GitHub Pages, use the `main` branch and `/docs`, with the included `.nojekyll` marker. Regenerate the file with the exact Web Assets artifact from the approved Android build before publishing a new version.
 
+## Appearance
+
+The flasher follows the system appearance on first use. Choose the sun or moon in the header to store a white or black background locally. Red follows the NH mark and green indicates a successful check. The Chrome test in `web/test/layout.cjs` covers the exported page at ten widths, reloads the saved preference and checks a simulated HUNTWARE link.
+
+| White | Black |
+| --- | --- |
+| [![White theme](../docs/screens/flasher-white.png)](../docs/screens/flasher-white.png) | [![Black theme](../docs/screens/flasher-black.png)](../docs/screens/flasher-black.png) |
+
 ## Verification
 
-The release workflow checks all six binary hashes and confirms the APK excludes both firmware ZIPs, runs the production Espressif compression and MD5 verification path against simulated flash, and checks that bad packages, protected devices, disconnection and changed IDs block installation. A hash checks file integrity. It cannot establish who authored the firmware.
+The release workflow creates separate 2 MiB and 4 MiB downloads from the same verified package, checks all six binary hashes and confirms the APK excludes both firmware ZIPs, runs the production Espressif compression and MD5 verification path against simulated flash, and checks that bad packages, protected devices, disconnection and changed IDs block installation. A hash checks file integrity. It cannot establish who authored the firmware.
 
 To qualify a physical release, use a backed-up classic development board and a stable USB connection. Check automatic and manual boot, cancellation without writing, detection without an existing companion, successful sector writes, checksum verification and the HUNTWARE hello after reboot. Test unplugging during review separately. Never intentionally remove power during a write.

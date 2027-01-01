@@ -88,15 +88,39 @@ jobs:
           echo "${digest#sha256:}  web-assets.zip" | sha256sum --check
           unzip -q web-assets.zip -d web-assets
           python - <<'PY'
-          import base64, hashlib, json, os, pathlib, zipfile
+          import base64, hashlib, json, os, pathlib, re, zipfile
           images = json.loads(pathlib.Path("web-assets/firmware.js").read_text().split("=", 1)[1].rstrip(";"))
           with zipfile.ZipFile(os.environ["APK"]) as apk:
               assert not any(name.startswith("assets/huntware-") for name in apk.namelist())
+          version = None
           for size in ("2", "4"):
+              files = {}
               for name in ("bootloader.bin", "partitions.bin", "firmware.bin"):
                   item = images[size][name]
                   raw = base64.b64decode(item["data"], validate=True)
                   assert raw and hashlib.sha256(raw).hexdigest() == item["sha256"]
+                  files[name] = raw
+              app = files["firmware.bin"]
+              found = set(re.findall(rb'huntware-wroom32-(\d+\.\d+\.\d+)',app))
+              assert len(found)==1
+              current = found.pop().decode("ascii")
+              assert version in (None,current)
+              version = current
+              for blob in (app,files["bootloader.bin"]):
+                  assert blob[0] == 233 and blob[12:14] == bytes(2)
+                  assert 1 << (blob[3] >> 4) == int(size)
+              assert 0 < len(app) <= int(size)*1048576-65536
+              bundle = f"HUNTWARE-{version}-WROOM32-{size}MB.zip"
+              with zipfile.ZipFile(bundle,"w") as z:
+                  for name,raw in files.items():
+                      z.writestr(zipfile.ZipInfo(name),raw,compress_type=zipfile.ZIP_DEFLATED)
+              with zipfile.ZipFile(bundle) as z:
+                  assert z.testzip() is None and all(z.read(n)==data for n,data in files.items())
+              digest = hashlib.sha256(pathlib.Path(bundle).read_bytes()).hexdigest()
+              pathlib.Path(bundle+".sha256").write_text(f"{digest}  {bundle}\n")
+              print(bundle,digest)
+              with open(os.environ["GITHUB_ENV"],"a") as env:
+                  print(f"FW{size}={bundle}",file=env)
           print("Verified both web firmware packages and desktop-only distribution")
           PY
           env -u GH_TOKEN node --test checkout/web/test/device.test.cjs
@@ -126,11 +150,13 @@ jobs:
             echo "This debug-signed preview is for test devices. If Android reports a signature conflict, export your saved route before uninstalling an older build. Uninstalling deletes local app data."
             echo
             echo "[Open the ESP32 flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/) · [Download the single-file flasher]($repo/releases/download/$tag/$PAGE) · [HTML checksum]($repo/releases/download/$tag/$PAGE.sha256) · [Offline flasher ZIP]($repo/releases/download/$tag/$WEB) · [ZIP checksum]($repo/releases/download/$tag/$WEB.sha256)"
+            echo
+            echo "Standalone HUNTWARE bundles for the classic ESP32-WROOM-32 · [2 MiB]($repo/releases/download/$tag/$FW2) · [4 MiB]($repo/releases/download/$tag/$FW4). The web installer selects the matching capacity automatically."
             cat changes.md
             echo
             echo "[Android build]($repo/actions/runs/$RUN_ID) · [Source]($repo/commit/$SOURCE_SHA) · [SHA-256 checksum]($repo/releases/download/$tag/$APK.sha256)"
           } > notes.md
-          gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" "$PAGE" "$PAGE.sha256" --target "$GITHUB_SHA" \
+          gh release create "$tag" "$APK" "$APK.sha256" "$WEB" "$WEB.sha256" "$PAGE" "$PAGE.sha256" "$FW2" "$FW2.sha256" "$FW4" "$FW4.sha256" --target "$GITHUB_SHA" \
             --latest --title "$title" --notes-file notes.md
 
       - name: Check Latest and the downloadable APK
@@ -140,8 +166,12 @@ jobs:
           for delay in 0 2 4 8 16; do
             sleep "$delay"
             if gh api "repos/$GH_REPO/releases/latest" | jq -e \
+              --arg fw2 "$FW2" --arg fw4 "$FW4" \
+              --arg hash2 "sha256:$(cut -d ' ' -f1 "$FW2.sha256")" --arg hash4 "sha256:$(cut -d ' ' -f1 "$FW4.sha256")" \
               --arg tag "v$VERSION" --arg apk "$APK" --arg digest "$expected" '
                 .tag_name == $tag and .draft == false and .prerelease == false and
+                any(.assets[]; .name == $fw2 and .state == "uploaded" and .digest == $hash2) and
+                any(.assets[]; .name == $fw4 and .state == "uploaded" and .digest == $hash4) and
                 any(.assets[]; .name == $apk and .state == "uploaded" and .digest == $digest)
               '; then
               echo "Verified $GITHUB_SERVER_URL/$GH_REPO/releases/latest" >> "$GITHUB_STEP_SUMMARY"

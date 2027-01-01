@@ -22,6 +22,13 @@ The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024
 
 The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
 
+## Android 0.16 and HUNTWARE 1.1.0
+
+- The host C++ checks use synthetic integer observations. Compile both board capacities and verify partition bounds. Check that the standalone archives match all six files embedded in the HTML.
+- In Android, check the mixed-security fixture, malformed USB messages, repeated sequence numbers, phase changes, stop/clear and stale snapshots. Confirm that a matching warning has one source label and the chart keeps both receiver counts.
+- Before field qualification, check the BLE controller allocation and sustained heap on physical 2 and 4 MiB boards. Check idle, Start, Stop, unplug and restart in each phase. Inspect time intervals, drop counters and USB reconnects with a known ordinary access point and a personal accessory. The emulators cannot measure detection sensitivity or false positive rates.
+- Check the hosted and downloaded installer in white and black, on desktop and mobile, including saved theme choice and a non-writing version check. Bench validation of flashing and radio reception remains pending.
+
 ## Android 0.15
 
 - The Radar display window is independent of measurement acceptance, GPS pairing and audio expiry. Test delayed broadcasts, a repeated Android result, a fresh smaller batch, a valid empty sweep and a screen-off interval. A pause must clear the visible data and all active warnings. Saved counts survive a pause.
