@@ -1,14 +1,21 @@
 /*
  * HUNTWARE — NHSpectrum ESP32-WROOM-32 companion
  * Target: ESP32 Dev Module / ESP32-WROOM-32, CH340 USB-UART
- * Arduino-ESP32 3.x | 115200 8-N-1 | Protocol v1
+ * Arduino-ESP32 | 115200 8-N-1 | Protocol v1
  *
- * Receive-only Wi-Fi management observation plus explicitly synthetic
+ * Passive Wi-Fi management and BLE activity plus explicitly synthetic
  * lab events for validating the Android alert pipeline. No RF attack TX,
  * deauthentication, injection, jamming, credential capture or handshake capture.
  */
 #include <Arduino.h>
-#include <WiFi.h>
+#include <esp_netif.h>
+#include <esp_event.h>
+#include <esp_bt.h>
+#include <esp_bt_main.h>
+#include <esp_gap_ble_api.h>
+#include <esp32-hal-bt.h>
+#include <atomic>
+#include "Activity.h"
 #include <esp_wifi.h>
 #include <esp_timer.h>
 
@@ -24,11 +31,22 @@ static uint32_t sequenceNo = 0;
 static uint8_t monitorChannel = DEFAULT_CHANNEL;
 static bool wifiInitialized = false;
 static bool monitorRunning = false;
-static uint32_t apsSeen = 0, deauthSeen = 0, disassocSeen = 0, droppedEvents = 0;
+static uint32_t apsSeen = 0, deauthSeen = 0, disassocSeen = 0;
+static std::atomic<uint32_t> droppedEvents{0};
+static uint32_t windowDrops=0, phaseStart=0;
+static bool bleReady=false, blePhase=false;
+static health::Bucket bucket;
+static health::Trend wifiTrend, bleTrend;
+static EventGroupHandle_t signals=nullptr;
+static constexpr EventBits_t CONFIGURED=1, STARTED=2, FINISHED=4, FAILED=8, STOPPED=16;
+static std::atomic<uint8_t> accepting{0}; // 0 off, 1 Wi-Fi, 3 BLE
+static std::atomic<uint32_t> epoch{0};
 static uint32_t lastHeartbeatMs = 0;
 
 struct RadioEvent {
-  uint8_t kind; // 1 AP observation, 2 management observation
+  uint8_t kind; // AP, management or transient BLE sample
+  uint32_t epoch, token, name;
+  bool privacy;
   char subtype[16];
   char ssid[33];
   char transmitter[18];
@@ -73,10 +91,12 @@ static bool shouldReport(const char *bssid, uint32_t now) {
   return true;
 }
 
-static void IRAM_ATTR onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type) {
-  if (type != WIFI_PKT_MGMT || !buf || !eventQueue) return;
+static void onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type) {
+  const uint32_t generation=epoch.load();
+  if (accepting!=1 || type != WIFI_PKT_MGMT || !buf || !eventQueue) return;
   const auto *pkt = (const wifi_promiscuous_pkt_t*)buf;
-  const uint16_t len = pkt->rx_ctrl.sig_len;
+  if (pkt->rx_ctrl.rx_state || pkt->rx_ctrl.sig_len<30) return;
+  const uint16_t len = pkt->rx_ctrl.sig_len-4; // exclude FCS
   if (len < 26) return;
   const uint8_t *f = pkt->payload;
   const uint16_t fc = (uint16_t)f[0] | ((uint16_t)f[1] << 8);
@@ -88,6 +108,7 @@ static void IRAM_ATTR onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type)
   if (ap && len < 36) return;
 
   RadioEvent e{};
+  e.epoch=generation;
   e.kind = ap ? 1 : 2;
   strlcpy(e.subtype, ap ? (st == 8 ? "BEACON" : "PROBE_RESPONSE") : (st == 12 ? "DEAUTH" : "DISASSOC"), sizeof(e.subtype));
   macString(f+10,e.transmitter,sizeof(e.transmitter));
@@ -99,12 +120,16 @@ static void IRAM_ATTR onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type)
   e.uptimeMs = uptimeMs();
 
   if (ap) {
+    e.token=health::key(f+16,6,true);
+    e.privacy=(f[34]&0x10)!=0;
     uint16_t off=36;
     while (off+2<=len) {
       uint8_t id=f[off], sz=f[off+1]; off+=2;
       if (off+sz>len) break;
       if (id==0) {
-        uint8_t n=sz>32?32:sz;
+        if (sz>32) return;
+        uint8_t n=sz;
+        e.name=health::key(f+off,n);
         for(uint8_t i=0;i<n;i++) {
           uint8_t ch=f[off+i];
           e.ssid[i]=(ch>=0x20 && ch<0x7F)?(char)ch:'_';
@@ -120,24 +145,28 @@ static void IRAM_ATTR onPromiscuous(void *buf, wifi_promiscuous_pkt_type_t type)
 static void sendHello() {
   emit("{\"v\":1,\"type\":\"hello_ack\",\"seq\":"+String(++sequenceNo)+
        ",\"uptime_ms\":"+String(uptimeMs())+
-       ",\"firmware\":\"huntware-wroom32-1.0.1\",\"flash_size_bytes\":"+String(ESP.getFlashChipSize())+",\"chip\":\"ESP32-WROOM-32\","
+       ",\"firmware\":\"huntware-wroom32-1.1.0\",\"flash_size_bytes\":"+String(ESP.getFlashChipSize())+",\"chip\":\"ESP32-WROOM-32\","
        "\"usb_bridge\":\"CH340-or-compatible-UART\","
        "\"capabilities\":[\"wifi.ap.observe\",\"wifi.management.deauth.observe\","
-       "\"wifi.management.disassoc.observe\",\"wifi.channel.fixed\",\"lab.simulation\",\"self_test\"]}");
+       "\"wifi.management.disassoc.observe\",\"wifi.channel.fixed\",\"radio.window.v1\",\"ble.passive\",\"lab.simulation\",\"self_test\"]}");
 }
 static void sendStatus() {
   emit("{\"v\":1,\"type\":\"status\",\"seq\":"+String(++sequenceNo)+
        ",\"uptime_ms\":"+String(uptimeMs())+
-       ",\"firmware\":\"huntware-wroom32-1.0.1\",\"flash_size_bytes\":"+String(ESP.getFlashChipSize())+",\"chip\":\"ESP32-WROOM-32\""+
+       ",\"firmware\":\"huntware-wroom32-1.1.0\",\"flash_size_bytes\":"+String(ESP.getFlashChipSize())+",\"chip\":\"ESP32-WROOM-32\""+
        ",\"wifi_channel\":"+String(monitorChannel)+
        ",\"wifi_scan_state\":\""+String(monitorRunning?"MONITOR":"STOPPED")+"\""+
+       ",\"phase\":\""+String(!monitorRunning?"STOPPED":blePhase?"BLE":"WIFI")+"\""+
+       ",\"ble_ready\":"+String(bleReady?"true":"false")+
        ",\"aps_seen\":"+String(apsSeen)+",\"deauth_events\":"+String(deauthSeen)+
-       ",\"disassoc_events\":"+String(disassocSeen)+",\"dropped_events\":"+String(droppedEvents)+
+       ",\"disassoc_events\":"+String(disassocSeen)+",\"dropped_events\":"+String(droppedEvents.load())+
        ",\"free_heap_bytes\":"+String(ESP.getFreeHeap())+"}");
 }
 static bool initWifi() {
   if (wifiInitialized) return true;
-  WiFi.mode(WIFI_MODE_NULL);
+  if (esp_netif_init()!=ESP_OK) return false;
+  esp_err_t loopStatus=esp_event_loop_create_default();
+  if (loopStatus!=ESP_OK && loopStatus!=ESP_ERR_INVALID_STATE) return false;
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   esp_err_t e=esp_wifi_init(&cfg);
   if (e!=ESP_OK && e!=ESP_ERR_WIFI_INIT_STATE) return false;
@@ -148,19 +177,138 @@ static bool initWifi() {
   wifiInitialized=true;
   return true;
 }
-static bool startMonitor() {
-  if (!initWifi()) return false;
-  if (esp_wifi_set_channel(monitorChannel,WIFI_SECOND_CHAN_NONE)!=ESP_OK) return false;
-  wifi_promiscuous_filter_t filter{};
-  filter.filter_mask=WIFI_PROMIS_FILTER_MASK_MGMT;
-  if (esp_wifi_set_promiscuous_filter(&filter)!=ESP_OK) return false;
-  if (esp_wifi_set_promiscuous_rx_cb(&onPromiscuous)!=ESP_OK) return false;
-  if (esp_wifi_set_promiscuous(true)!=ESP_OK) return false;
-  monitorRunning=true; return true;
+// GAP callbacks only enqueue observations and signal completion. The loop
+// owns all aggregation and serial output. Never request a scan response.
+static void gapEvent(esp_gap_ble_cb_event_t type,esp_ble_gap_cb_param_t *p) {
+  if (!signals || !p) return;
+  switch (type) {
+    case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
+      xEventGroupSetBits(signals,p->scan_param_cmpl.status==ESP_BT_STATUS_SUCCESS?CONFIGURED:FAILED);
+      break;
+    case ESP_GAP_BLE_SCAN_START_COMPLETE_EVT:
+      xEventGroupSetBits(signals,p->scan_start_cmpl.status==ESP_BT_STATUS_SUCCESS?STARTED:FAILED);
+      break;
+    case ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT:
+      xEventGroupSetBits(signals,p->scan_stop_cmpl.status==ESP_BT_STATUS_SUCCESS?STOPPED:FAILED);
+      break;
+    case ESP_GAP_BLE_SCAN_RESULT_EVT: {
+      const auto &r=p->scan_rst;
+      if (r.search_evt==ESP_GAP_SEARCH_INQ_CMPL_EVT) {
+        xEventGroupSetBits(signals,FINISHED);
+        break;
+      }
+      const uint32_t generation=epoch.load();
+      if (r.search_evt!=ESP_GAP_SEARCH_INQ_RES_EVT || accepting!=3 || r.rssi>=0 || r.rssi < -127) break;
+      RadioEvent e{};
+      e.epoch=generation; e.kind=3; e.rssi=r.rssi;
+      e.token=health::key(r.bda,6,true);
+      e.name=health::localName(r.ble_adv,r.adv_data_len);
+      if (xQueueSend(eventQueue,&e,0)!=pdTRUE) ++droppedEvents;
+      break;
+    }
+    default: break;
+  }
+}
+
+static bool completed(EventBits_t bit) {
+  const auto bits=xEventGroupWaitBits(signals,bit|FAILED,pdTRUE,pdFALSE,pdMS_TO_TICKS(600));
+  return (bits&bit) && !(bits&FAILED);
+}
+static bool initBle() {
+  signals=xEventGroupCreate();
+  if (!signals || btStarted()) return false;
+  esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  esp_bt_controller_config_t config=BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+  config.mode=ESP_BT_MODE_BLE;
+  if (esp_bt_controller_init(&config)!=ESP_OK ||
+      esp_bt_controller_enable(ESP_BT_MODE_BLE)!=ESP_OK ||
+      esp_bluedroid_init()!=ESP_OK || esp_bluedroid_enable()!=ESP_OK ||
+      esp_ble_gap_register_callback(gapEvent)!=ESP_OK) return false;
+  static esp_ble_scan_params_t params{};
+  params.scan_type=BLE_SCAN_TYPE_PASSIVE;
+  params.own_addr_type=BLE_ADDR_TYPE_PUBLIC;
+  params.scan_filter_policy=BLE_SCAN_FILTER_ALLOW_ALL;
+  params.scan_interval=0x80; params.scan_window=0x50;
+  params.scan_duplicate=BLE_SCAN_DUPLICATE_DISABLE;
+  return esp_ble_gap_set_scan_params(&params)==ESP_OK && completed(CONFIGURED);
+}
+
+static void resetPhase() {
+  accepting=0; ++epoch;
+  if (eventQueue) xQueueReset(eventQueue);
+  bucket.clear();
+  phaseStart=millis(); windowDrops=droppedEvents.load();
 }
 static void stopMonitor() {
+  accepting=0;
+  if (blePhase && !(xEventGroupGetBits(signals)&FINISHED)) {
+    if (esp_ble_gap_stop_scanning()!=ESP_OK || !completed(STOPPED|FINISHED)) bleReady=false;
+  }
   if (wifiInitialized) esp_wifi_set_promiscuous(false);
-  monitorRunning=false;
+  monitorRunning=false; blePhase=false;
+  wifiTrend.reset(); bleTrend.reset(); resetPhase();
+}
+static bool listenWifi() {
+  blePhase=false;
+  resetPhase();
+  wifi_promiscuous_filter_t filter{};
+  filter.filter_mask=WIFI_PROMIS_FILTER_MASK_MGMT;
+  if (esp_wifi_set_promiscuous_filter(&filter)!=ESP_OK ||
+      esp_wifi_set_promiscuous_rx_cb(&onPromiscuous)!=ESP_OK ||
+      esp_wifi_set_promiscuous(true)!=ESP_OK) return false;
+  if (esp_wifi_set_channel(monitorChannel,WIFI_SECOND_CHAN_NONE)!=ESP_OK) {
+    esp_wifi_set_promiscuous(false); return false;
+  }
+  accepting=1;
+  return true;
+}
+static bool startMonitor() {
+  if (monitorRunning) return true;
+  if (!eventQueue || !initWifi()) return false;
+  static bool tried=false;
+  if (!tried) { tried=true; bleReady=initBle(); }
+  monitorRunning=listenWifi();
+  return monitorRunning;
+}
+static void sendWindow(bool wifi) {
+  const bool lost=windowDrops!=droppedEvents.load() || uxQueueMessagesWaiting(eventQueue)>0;
+  auto r=bucket.finish(wifi,wifi?wifiTrend:bleTrend,lost);
+  if (!r.count) return;
+  String line="{\"v\":1,\"type\":\"radio_window\",\"seq\":"+String(++sequenceNo)+
+    ",\"uptime_ms\":"+String(uptimeMs())+",\"source\":\""+String(wifi?"wifi":"ble")+"\""+
+    ",\"channel\":"+String(wifi?monitorChannel:0)+",\"count\":"+String(r.count)+
+    ",\"peak\":"+String(r.peak)+",\"flags\":"+String(r.flags)+",\"levels\":[";
+  for (int i=0;i<20;++i) { if (i) line+=','; line+=String(r.levels[i]); }
+  emit(line+"]}");
+}
+static void advanceRadio() {
+  if (!monitorRunning) return;
+  const uint32_t elapsed=millis()-phaseStart;
+  if (blePhase) {
+    if (xEventGroupGetBits(signals)&FINISHED) {
+      accepting=0;
+      if (elapsed>=2500 && elapsed<4200) sendWindow(false);
+      else bleTrend.reset();
+    } else if (elapsed>=4200) {
+      stopMonitor(); bleReady=false;
+    } else return;
+  } else {
+    if (elapsed<6000) return;
+    accepting=0;
+    if (esp_wifi_set_promiscuous(false)!=ESP_OK) { stopMonitor(); sendStatus(); return; }
+    if (elapsed<7000) sendWindow(true); else wifiTrend.reset();
+    if (bleReady) {
+      resetPhase();
+      xEventGroupClearBits(signals,STARTED|FINISHED|STOPPED|FAILED);
+      if (esp_ble_gap_start_scanning(3)==ESP_OK && completed(STARTED)) {
+        blePhase=true; accepting=3; sendStatus(); return;
+      }
+      esp_ble_gap_stop_scanning();
+      bleReady=false; bleTrend.reset();
+    }
+  }
+  monitorRunning=listenWifi();
+  sendStatus();
 }
 static void sendSelfTest() {
   wifi_mode_t mode=WIFI_MODE_NULL;
@@ -203,8 +351,10 @@ static void handleCommand(const char *cmd) {
     int ch=atoi(cmd+12);
     if (ch<1 || ch>13) emit("{\"v\":1,\"type\":\"error\",\"error\":\"channel_must_be_1_to_13\"}");
     else {
+      const bool running=monitorRunning;
+      if (running) stopMonitor();
       monitorChannel=(uint8_t)ch;
-      bool ok=!monitorRunning || (esp_wifi_set_channel(monitorChannel,WIFI_SECOND_CHAN_NONE)==ESP_OK);
+      bool ok=!running || startMonitor();
       emit("{\"v\":1,\"type\":\"ack\",\"command\":\"set_channel\",\"ok\":"+String(ok?"true":"false")+"}");
     }
   } else if (!strcmp(cmd,"lab_run_tests")) runLabTests();
@@ -215,7 +365,14 @@ static void handleCommand(const char *cmd) {
 }
 
 static void emitEvent(const RadioEvent &e) {
+  if (e.epoch!=epoch.load() || !monitorRunning) return;
+  if (e.kind==3) {
+    if (blePhase) bucket.observe(e.token,e.name,e.rssi);
+    return;
+  }
+  if (blePhase || e.channel!=monitorChannel) return;
   if (e.kind==1) {
+    bucket.observe(e.token,e.name,e.rssi,e.privacy);
     if (!shouldReport(e.bssid,millis())) return;
     apsSeen++;
     emit("{\"v\":1,\"type\":\"wifi_ap_observation\",\"seq\":"+String(++sequenceNo)+
@@ -238,20 +395,22 @@ void setup() {
   eventQueue=xQueueCreate(48,sizeof(RadioEvent));
   sendHello();
   if (!eventQueue) emit("{\"v\":1,\"type\":\"fatal\",\"error\":\"event_queue_allocation_failed\"}");
-  else sendSelfTest();
+  else { initWifi(); sendSelfTest(); }
 }
 void loop() {
   while (Serial.available()>0) {
     char c=(char)Serial.read();
     if (c=='\n' || c=='\r') {
-      if (commandLength) { commandBuffer[commandLength]='\0'; handleCommand(commandBuffer); commandLength=0; }
+      if (commandLength) { commandBuffer[commandLength]='\0'; handleCommand(commandBuffer); commandLength=0;
+        if (!strncmp(commandBuffer,"scan",4) || !strncmp(commandBuffer,"set_channel ",12) || !strcmp(commandBuffer,"stopscan")) sendStatus(); }
     } else if ((uint8_t)c>=0x20 && (uint8_t)c<=0x7E) {
       if (commandLength<MAX_COMMAND-1) commandBuffer[commandLength++]=c;
       else { commandLength=0; emit("{\"v\":1,\"type\":\"error\",\"error\":\"command_too_long\"}"); }
     }
   }
   RadioEvent event{};
-  while (eventQueue && xQueueReceive(eventQueue,&event,0)==pdTRUE) emitEvent(event);
+  for (int i=0;i<48 && eventQueue && xQueueReceive(eventQueue,&event,0)==pdTRUE;++i) emitEvent(event);
+  advanceRadio();
   uint32_t now=millis();
   if (now-lastHeartbeatMs>=5000) { lastHeartbeatMs=now; sendStatus(); }
   delay(2);
