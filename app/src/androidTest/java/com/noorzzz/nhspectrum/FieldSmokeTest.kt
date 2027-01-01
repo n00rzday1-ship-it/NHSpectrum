@@ -4,6 +4,7 @@ import android.content.Context
 import com.noorzzz.nhspectrum.hardware.SerialLines
 import com.noorzzz.nhspectrum.hardware.companionIdentity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -289,5 +290,63 @@ class FieldSmokeTest {
             assertTrue(data.distanceMeters in 21.0..23.0)
             assertTrue(route.clearSession())
         } finally { route.close() }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun gpsRouteDrawsAfterSwitchingTabs() {
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("routeFixture") != "true") {
+            overview()
+            tab("MAP")
+            ui.onNodeWithContentDescription("Phone GPS fix").assertDoesNotExist()
+            ui.onNodeWithText("Start wardriving").assertIsNotEnabled()
+            return
+        }
+        // Separate, disposable Android 15 AVD run. Never run against phone GPS.
+        check(android.os.Build.MODEL.contains("sdk",ignoreCase=true) || android.os.Build.FINGERPRINT.contains("emulator") || android.os.Build.FINGERPRINT.contains("sdk"))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(android.location.LocationManager::class.java)!!
+        val gps = android.location.LocationManager.GPS_PROVIDER
+        manager.addTestProvider(gps,false,true,false,false,true,true,true,
+            android.location.Criteria.POWER_LOW,android.location.Criteria.ACCURACY_FINE)
+        try {
+            manager.setTestProviderEnabled(gps,true)
+            fun sample(lon: Double) {
+                manager.setTestProviderLocation(gps,android.location.Location(gps).apply {
+                    latitude = 0.0
+                    longitude = lon
+                    accuracy = 3f
+                    elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+                    time = System.currentTimeMillis()
+                })
+            }
+            ui.waitUntil(15000L) { ui.onAllNodesWithText("MAP").fetchSemanticsNodes().isNotEmpty() }
+            tab("MAP")
+            ui.onNodeWithText("Start wardriving").performScrollTo()
+            sample(0.0)
+            ui.waitUntil(8000L) { ui.onAllNodesWithContentDescription("Phone GPS fix").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Start wardriving").performClick()
+            ui.onNodeWithText("Start saved",substring=true).assertExists()
+            Thread.sleep(1250)
+            sample(.00025)
+            ui.waitUntil(6000L) { ui.onAllNodesWithText("2 fixes",substring=true).fetchSemanticsNodes().isNotEmpty() }
+            tab("SCAN")
+            Thread.sleep(1250)
+            sample(.00050)
+            ui.waitUntil(6000L) { ui.onAllNodesWithText("3 fixes",substring=true).fetchSemanticsNodes().isNotEmpty() }
+            tab("MAP")
+            ui.onNodeWithContentDescription("Phone GPS fix").assertIsDisplayed()
+            ui.onNodeWithText("3 fixes",substring=true).assertExists()
+            Thread.sleep(650)
+            val image = ui.onRoot().captureToImage().asAndroidBitmap()
+            val pixels = IntArray(image.width*image.height)
+            image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
+            fun count(rgb: Int) = pixels.count { (it and 0xffffff) == rgb }
+            assertTrue("Green hand pin missing", count(0x40DB61) > 100)
+            assertTrue("Red route missing", count(0xE60C2D) > 250)
+            context.openFileOutput("gps-check.png", Context.MODE_PRIVATE).use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+            }
+            ui.onNodeWithText("Stop recording").performScrollTo().performClick()
+        } finally { manager.removeTestProvider(gps) }
     }
 }

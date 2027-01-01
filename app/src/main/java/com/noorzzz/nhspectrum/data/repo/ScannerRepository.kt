@@ -159,7 +159,7 @@ class ScannerRepository(private val context: Context) {
                     id = address, name = label, address = displayAddress, rssi = result.rssi,
                     txPower = record?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }, lastSeen = now,
                     companyIds = ids, serviceUuids = services, paired = paired, extended = !result.isLegacy,
-                    connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else null
+                    connectable = result.isConnectable
                 )
 
                 totals.record(Source.BLE, exposedAddress)
@@ -370,8 +370,7 @@ class ScannerRepository(private val context: Context) {
         if (locationOff) bleCache.clear()
         bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now, LiveWindow.BLE) }
         if (bleScanning) _bleStatus.value =
-            if (context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false)
-                "Enable phone location for BLE results"
+            if (locationOff) "Enable phone location for BLE results"
             else "Listening · ${bleCache.size} recent BLE readings"
         val live = if (locationOff) ScanSnapshot() else LiveWindow.fresh(
             before.copy(ble = bleCache.values.sortedByDescending { it.rssi }), now)

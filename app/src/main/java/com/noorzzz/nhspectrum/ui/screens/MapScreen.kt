@@ -197,8 +197,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 fixAgeSeconds = 0
                 hasFix = true
                 val speedMps = if (fix.hasSpeed() && fix.speed.isFinite()) fix.speed else null
-                val speedAccuracyMps = if (android.os.Build.VERSION.SDK_INT >= 26 &&
-                    fix.hasSpeedAccuracy() && fix.speedAccuracyMetersPerSecond.isFinite()
+                val speedAccuracyMps = if (fix.hasSpeedAccuracy() && fix.speedAccuracyMetersPerSecond.isFinite()
                 ) fix.speedAccuracyMetersPerSecond else null
                 speed = speedMps?.takeIf { it >= 0 && speedAccuracyMps != null && speedAccuracyMps in 0f..1.5f }
                     ?.let { "%.1f km/h".format(it * 3.6) }

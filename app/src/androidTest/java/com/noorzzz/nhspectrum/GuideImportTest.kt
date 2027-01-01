@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.noorzzz.nhspectrum.app.GuideFile
 import com.noorzzz.nhspectrum.app.GuideProblem
+import com.noorzzz.nhspectrum.app.GuideSession
 import com.noorzzz.nhspectrum.app.LocalGuide
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -21,6 +22,12 @@ class GuideImportTest {
             assertTrue(fixture.isFile)
             LocalGuide.installStream(context, GuideFile.QWEN, {}) { fixture.inputStream() }
             assertTrue(LocalGuide.present(context))
+            val initial = GuideSession(context,this)
+            initial.enable(true)
+            val restored = GuideSession(context,this)
+            assertTrue(restored.ui.value.enabled)
+            restored.enable(false)
+            assertFalse(GuideSession(context,this).ui.value.enabled)
         }
         val before = LocalGuide.present(context)
         try {

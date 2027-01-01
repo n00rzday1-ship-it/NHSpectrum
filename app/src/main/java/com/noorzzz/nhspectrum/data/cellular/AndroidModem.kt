@@ -66,7 +66,7 @@ internal class AndroidModem(private val context: Context) {
         suspend fun deviceCells() = withContext(Dispatchers.IO) {
             runCatching { base.allCellInfo.orEmpty().mapNotNull { convert(it,null) } }.getOrDefault(emptyList())
         }
-        val cached = deviceCells() + withContext(Dispatchers.IO) { radios.flatMap { signalReadings(it) } }
+        val power = withContext(Dispatchers.IO) { radios.flatMap { signalReadings(it) } }
         // Keep the last live result during the request. Never briefly restore an older cache.
         val replies = coroutineScope {
             radios.map { radio -> async(Dispatchers.IO) { query(radio) } }.awaitAll()
@@ -74,10 +74,8 @@ internal class AndroidModem(private val context: Context) {
         val updated = replies.flatMap { it.cells }
         // When there is no usable default subscription, a callback may be empty
         // even if the system list was updated while we were waiting for it.
-        val supplemental = if (updated.isEmpty()) deviceCells() else emptyList()
-        val results = ModemPolicy.merge(
-            if (updated.isNotEmpty()) updated + cached.filter { it.signalOnly }
-            else supplemental + cached.filter { it.signalOnly }, System.currentTimeMillis())
+        val measured = if (updated.isEmpty()) deviceCells() else updated
+        val results = ModemPolicy.merge(measured + power, System.currentTimeMillis())
         val status = when {
             updated.isNotEmpty() -> "Modem updated"
             results.any { !it.signalOnly } -> "Recent modem cache"

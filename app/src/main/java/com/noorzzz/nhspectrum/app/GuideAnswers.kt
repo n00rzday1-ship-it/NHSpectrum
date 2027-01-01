@@ -7,7 +7,23 @@ internal object GuideAnswers {
         val q = question.lowercase()
         val tokens = word.findAll(q).map { it.value }.toSet()
         fun has(vararg keys: String) = keys.any { it in tokens }
+        val malayalam = q.any { it in '\u0D00'..'\u0D7F' }
+        val define = q.startsWith("what is ") || q.startsWith("what's ") || has("explain","define","meaning","entha","enthaan","enthaanu") || "എന്ത" in q
+        if (malayalam) when {
+            has("apk") || "എപികെ" in q -> return "APK ഒരു Android ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യാനുള്ള ഫയലാണ്. ആപ്പിന്റെ കോഡും റിസോഴ്‌സുകളും അതിലുണ്ട്."
+            has("ai") || "എഐ" in q.replace(" ", "") -> return "AI എന്നത് നിർമിത ബുദ്ധിയാണ്. ഈ ആപ്പിൽ ഫോണിലുള്ള മോഡൽ ചോദ്യങ്ങൾക്ക് ഉത്തരം നൽകും. അതിന് സ്വന്തമായി സ്കാൻ തുടങ്ങാനോ ഉപകരണങ്ങൾ നിയന്ത്രിക്കാനോ കഴിയില്ല."
+            has("gps","route","map") || "മാപ്പ്" in q -> return "പച്ച കൈ അടയാളം നിങ്ങളുടെ ഫോണിന്റെ സ്ഥാനമാണ്. GPS കൃത്യത 25 മീറ്ററോ അതിലും മെച്ചമോ ആയാൽ Start wardriving അമർത്തുക. കുറച്ച് മീറ്റർ നടക്കുമ്പോൾ ചുവന്ന വര കാണാം."
+            has("radar","seen","now") || "റഡാർ" in q -> return "Now ഇപ്പോഴത്തെ റീഡിങ്ങുകളാണ്. Seen ഈ സെഷനിൽ കണ്ട വ്യത്യസ്ത ഐഡികളുടെ എണ്ണമാണ്. പഴയ റീഡിങ്ങുകൾ റഡാറിൽ നിന്ന് മാറിയാലും ആ എണ്ണം തുടരും."
+            has("rssi","dbm") -> return "ഫോണിൽ ലഭിക്കുന്ന സിഗ്നലിന്റെ ശക്തിയാണ് RSSI. −80 dBm നെക്കാൾ ശക്തമാണ് −50 dBm. ഇതിൽ നിന്ന് കൃത്യമായ ദിശയോ ദൂരമോ അറിയാനാവില്ല."
+        }
         return when {
+            has("ai","model") && has("automatic","automatically","control","scan","scanning") ->
+                "AI answers questions. The app manages scanning separately. Use the scan controls and grant the required Android permissions."
+            define && has("gps","gnss") -> "GPS is one satellite system used for positioning. GNSS covers GPS and other constellations. The ± value estimates your phone’s horizontal uncertainty."
+            define && has("ble","bluetooth") -> "BLE means Bluetooth Low Energy. Accessories can broadcast short advertisements. A paired device may stop advertising while connected."
+            define && (has("wifi") || "wi-fi" in q) -> "Wi-Fi connects devices to a local wireless network. The phone reports access points with signal strength and channel information."
+            define && has("usb","otg") -> "USB carries data and power. With USB OTG the phone can act as a host for a connected device such as the ESP32 serial adapter."
+            define && has("esp32") -> "ESP32 is a family of microcontrollers. NHSpectrum uses a compatible HUNTWARE board as a separate USB companion."
             has("waterfall","deauth","disassociation","disassoc") ->
                 "Red shows deauthentication packets. Amber shows disassociation. The chart uses the last minute of events received from the board. A single frame cannot confirm an attack."
             has("usb","esp","esp32","firmware","huntware","otg") ->

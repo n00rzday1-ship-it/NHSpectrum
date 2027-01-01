@@ -52,6 +52,7 @@ jobs:
           sudo chown "$USER" /dev/kvm
       - name: Confirm boot and run the application tests
         env:
+          ROUTE_CHECK: ${{ matrix.api == 35 && contains(github.event.head_commit.message, '[route-check]') }}
           MODEL_CHECK: ${{ matrix.api == 35 && contains(github.event.head_commit.message, '[model-check]') }}
         run: |
           set -eu
@@ -94,14 +95,16 @@ jobs:
           if test -s waterfall-check.png; then
             cp waterfall-check.png app/build/reports/androidTests/connected/
           fi
+          if [ "$ROUTE_CHECK" = true ] || [ "$MODEL_CHECK" = true ]; then
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          fi
           # Opt-in, hash-pinned CPU inference check on a clean emulator only.
           if [ "$MODEL_CHECK" = true ]; then
             file="$RUNNER_TEMP/model.litertlm"
             curl --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 -fsSL -o "$file" \
               'https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm?download=true'
             echo "2df6821ec12702dafd33915e7a1a1adc7c4b053f3672fd9555dfaf3a114c4139  $file" | sha256sum --check
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell run-as com.noorzzz.nhspectrum mkdir -p files
             adb shell -T "run-as com.noorzzz.nhspectrum sh -c 'cat > files/model-test.bin'" < "$file"
             adb shell run-as com.noorzzz.nhspectrum ls -l files/model-test.bin
@@ -112,6 +115,22 @@ jobs:
               exit 1
             }
             cp model-result.txt app/build/reports/androidTests/connected/
+          fi
+          if [ "$ROUTE_CHECK" = true ]; then
+            app=com.noorzzz.nhspectrum
+            adb shell pm grant "$app" android.permission.ACCESS_COARSE_LOCATION
+            adb shell pm grant "$app" android.permission.ACCESS_FINE_LOCATION
+            adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+            adb shell appops set "$app" android:mock_location allow
+            timeout 120 adb shell am instrument -w -e routeFixture true -e class "$app.FieldSmokeTest#gpsRouteDrawsAfterSwitchingTabs" \
+              "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee route-result.txt
+            adb shell appops set "$app" android:mock_location default
+            grep -F 'OK (1 test)' route-result.txt || {
+              adb exec-out screencap -p > app/build/reports/androidTests/connected/gps-failure.png
+              adb logcat -d -s AndroidRuntime:E TestRunner:E NHSpectrum.Map:E | tail -n 100
+              exit 1
+            }
+            adb exec-out run-as "$app" cat files/gps-check.png > app/build/reports/androidTests/connected/gps-check.png
           fi
       - name: Collect emulator diagnostics
         if: always()
