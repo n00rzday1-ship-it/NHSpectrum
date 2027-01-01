@@ -321,7 +321,7 @@ class FieldSmokeTest {
             }
             ui.waitUntil(15000L) { ui.onAllNodesWithText("MAP").fetchSemanticsNodes().isNotEmpty() }
             tab("MAP")
-            ui.onNodeWithText("Start wardriving").performScrollTo()
+            ui.onNodeWithText("Start wardriving").assertIsDisplayed()
             sample(0.0)
             ui.waitUntil(8000L) { ui.onAllNodesWithContentDescription("Phone GPS fix").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("Start wardriving").performClick()
@@ -337,6 +337,9 @@ class FieldSmokeTest {
             ui.onNodeWithContentDescription("Phone GPS fix").assertIsDisplayed()
             ui.onNodeWithText("3 fixes",substring=true).assertExists()
             Thread.sleep(650)
+            val stop = ui.onNodeWithText("Stop recording").assertIsDisplayed()
+            val tabBar = ui.onNode(hasText("MAP") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+            assertTrue("Stop overlaps navigation", stop.fetchSemanticsNode().boundsInRoot.bottom < tabBar.top)
             val image = ui.onRoot().captureToImage().asAndroidBitmap()
             val pixels = IntArray(image.width*image.height)
             image.getPixels(pixels,0,image.width,0,0,image.width,image.height)
@@ -346,7 +349,7 @@ class FieldSmokeTest {
             context.openFileOutput("gps-check.png", Context.MODE_PRIVATE).use {
                 image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
             }
-            ui.onNodeWithText("Stop recording").performScrollTo().performClick()
+            stop.performClick()
         } finally { manager.removeTestProvider(gps) }
     }
 }

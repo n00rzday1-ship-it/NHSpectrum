@@ -414,7 +414,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
 
     // Keep the native MapView at its real measured size for its entire lifetime.
     // INVISIBLE prevents drawing/touch interception on other tabs without collapsing it.
-    Box(Modifier.fillMaxSize().background(Color(0xFF061014))) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF061014))) {
+        val controlHeight = minOf(282.dp, maxHeight * .45f)
         AndroidView<View>(
             modifier = Modifier.fillMaxSize().testTag("survey-map"),
             factory = { ctx ->
@@ -526,46 +527,50 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 ) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.current_location)) }
                 Column(Modifier.fillMaxWidth().background(
                     Panel.copy(alpha = .97f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-                ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    if (wardrive.isRecording) Text(when {
-                        !hasFix || accuracy > 25f -> "Recording paused until GPS improves"
-                        wardrive.fixes.size < 2 -> "Start saved · walk a few metres to draw the line"
-                        else -> "Recording · red line follows your GPS fixes"
-                    }, color = if (hasFix && accuracy <= 25f) Accent else WarningColor, fontSize = 12.sp)
-                    if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
-                    if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
-                    Text(if (destination == null) "Hold map to pin a destination · © OpenStreetMap contributors"
-                        else "Destination pinned · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
-                        fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
-                    MapSignalTotals(viewModel)
-                    val sample = wardrive.fixes.lastOrNull()?.counts
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · serving cells live" else if (sample == null) "Waiting for a fresh route sample"
-                            else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
-                            fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
-                        ScanLogButton(viewModel)
-                        ScanButton(viewModel, startScan)
-                    }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
-                            enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
-                        TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
-                            enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
-                        TextButton(
-                            enabled = destination != null || attachedMap != null,
-                            onClick = {
-                                if (destination != null) viewModel.pin(null)
-                                else attachedMap?.let { map ->
-                                    val point = map.projection.fromPixels(map.width / 2, map.height / 2)
-                                    followLocation = false
-                                    viewModel.pin(Waypoint(point.latitude, point.longitude))
+                ).heightIn(max = controlHeight).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    // Keep the recording action reachable when the readout wraps.
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
+                            color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        if (wardrive.isRecording) Text(when {
+                            !hasFix || accuracy > 25f -> "Recording paused until GPS improves"
+                            wardrive.fixes.size < 2 -> "Start saved · walk a few metres to draw the line"
+                            else -> "Recording · red line follows your GPS fixes"
+                        }, color = if (hasFix && accuracy <= 25f) Accent else WarningColor, fontSize = 12.sp)
+                        if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
+                        if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
+                        Text(if (destination == null) "Hold map to pin a destination · © OpenStreetMap contributors"
+                            else "Destination pinned · ${guidance?.let { "%.0f m".format(it.distance) } ?: "waiting for GPS"} · © OpenStreetMap contributors",
+                            fontSize = 11.sp, lineHeight = 15.sp, color = TextDim)
+                        MapSignalTotals(viewModel)
+                        val sample = wardrive.fixes.lastOrNull()?.counts
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · serving cells live" else if (sample == null) "Waiting for a fresh route sample"
+                                else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble}\nCell ${sample.cell} · RID ${sample.remoteIdHints ?: "—"}",
+                                fontSize = 11.sp, lineHeight = 15.sp, color = TextDim, modifier = Modifier.weight(1f))
+                            ScanLogButton(viewModel)
+                            ScanButton(viewModel, startScan)
+                        }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = { jsonLauncher.launch("NHSpectrum-survey.json") },
+                                enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("JSON") }
+                            TextButton(onClick = { exportLauncher.launch("NHSpectrum-route.geojson") },
+                                enabled = wardrive.fixes.isNotEmpty() && !wardrive.isRecording) { Text("GeoJSON") }
+                            TextButton(
+                                enabled = destination != null || attachedMap != null,
+                                onClick = {
+                                    if (destination != null) viewModel.pin(null)
+                                    else attachedMap?.let { map ->
+                                        val point = map.projection.fromPixels(map.width / 2, map.height / 2)
+                                        followLocation = false
+                                        viewModel.pin(Waypoint(point.latitude, point.longitude))
+                                    }
                                 }
-                            }
-                        ) { Text(if (destination != null) "Unpin" else "Pin center") }
-                        TextButton(onClick = { confirmClear = true },
-                            enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear route") }
+                            ) { Text(if (destination != null) "Unpin" else "Pin center") }
+                            TextButton(onClick = { confirmClear = true },
+                                enabled = !wardrive.isRecording && (wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData)) { Text("Clear route") }
+                        }
                     }
                     val saved = wardrive.fixes.isNotEmpty() || wardrive.hasLegacyData
                     Button(onClick = {
