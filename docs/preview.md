@@ -1,29 +1,20 @@
 ---
-version: 0.16
-build_run: 53178709787
+version: 0.17
+build_run: 53181241048
 ---
 
-### Get started
+### Radar counters
 
-1. Back up your saved route, export counts and keep the original model file outside app storage. The 0.15 and 0.16 test certificates differ. Android requires removing the older test app before installing this APK.
-2. For board activity, back up your ESP32 and install **HUNTWARE 1.1.0** with the desktop web flasher. It selects the package for a compatible classic 2 or 4 MiB board. After restart, choose **Check HUNTWARE** with BOOT released.
-3. Start phone scanning, connect the board in **Term**, then choose **Hardware → Deauth waterfall → Start passive monitor**. Open **Wi-Fi & BLE activity** for both receivers. The board and phone have separate stop controls.
+Wi-Fi, BLE, Cell and Drone each show the saved scan log total in large type and the live **Now** count underneath. The **Seen** row is gone from Radar. You can still review session totals in **Map → Scan log** or **Settings → Scan log**.
 
-### What changed
+Tap a card to filter the plot. Tap it again to restore all radios. The numbers cover all Radar pages. When a signal expires, it leaves the live count. The saved total stays until you clear the log.
 
-- Radar now shows red warnings for possible Wi-Fi or BLE spam, repeated reception drops and possible evil twins. If both sources see the same pattern within 12 seconds, one alert shows **Phone + ESP32**. Their counts stay separate.
-- The activity waterfall shows the latest signal-strength distribution above a two-minute history. A red edge marks an alert. Tap a row to inspect its time, source, count and peak strength. [View a labelled emulator example](https://github.com/n00rzday1-ship-it/NHSpectrum/blob/main/docs/screens/activity-test.png).
-- HUNTWARE alternates six seconds on the selected Wi-Fi channel with three seconds of passive BLE listening. Wi-Fi management events during BLE listening can be missed. Board BLE reports are aggregate only.
-- The flasher uses white and black themes with red accents from the NH logo. It remembers the theme selected in your browser.
+[View the Radar cards with example counts](https://github.com/n00rzday1-ship-it/NHSpectrum/blob/v0.17/docs/screens/radar-counters.png)
 
-### Interpreting alerts
+All 87 unit tests passed. The [Android 10 and 15 emulator checks](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/53181241075) passed 27 tests on each version. Android lint reported the same 31 warnings as 0.16 and zero errors. The card preview uses test data.
 
-An open and a protected Wi-Fi network sharing a visible name can indicate a lookalike or an intentional guest network. Two sustained declines in both count and peak strength can indicate interference. Movement, crowds, obstructions or changing addresses can cause similar patterns. Silence alone never triggers a jamming alert. The chart displays counts by received strength. These observations cannot establish intent or identify a jammer.
+### Installing from 0.16
 
-### Verification
+**You can keep HUNTWARE 1.1.0.** The Radar change is in the Android app.
 
-The Android build passed 87 unit tests. Android 10 and 15 emulators each passed 26 tests. The extra GPS route and local model checks also passed on Android 15. Lint reported 0 errors and 31 warnings. The C++ detector tests and both WROOM capacity builds passed. All 13 flasher tests passed using simulated devices. Chrome verified both themes at 10 screen widths.
-
-[Emulator reports](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/53178709829) · [Firmware and Chrome checks](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/53179245122)
-
-Physical USB flashing, boot, real-world reception, detection accuracy and false-positive rates still need validation on hardware. This is a debug-signed test build.
+The two GitHub test APKs have different signing certificates. Before uninstalling 0.16, export your route and counts and save any model file outside the app. Removing the app clears its private data. The count export is a record and cannot restore the saved counter values in a new installation.

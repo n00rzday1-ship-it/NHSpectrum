@@ -4,9 +4,9 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum 0.16](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum 0.17](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/NHSpectrum-0.17-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
-**Moving from the 0.15 test build** — Export routes in **Map**, export counts from **Scan log** and keep any model file in Downloads before removing the older app. The debug certificates differ. Uninstall 0.15 before installing 0.16. Uninstalling clears private app data. Grant permissions again after installing 0.16. A HUNTWARE 1.0.1 board can still use the management console. Install 1.1.0 to add board activity to the phone alerts.
+**Moving from the 0.16 test build** — Back up saved routes and export counts from **Scan log** first. Keep a copy of any model file in Downloads. These debug builds use different certificates, so remove 0.16 before installing 0.17. Uninstalling clears private app data. **HUNTWARE 1.1.0 needs no reflash for this update.**
 
 This debug-signed preview is for test devices. Future in-place updates require a consistent [Android signing identity](https://developer.android.com/studio/publish/app-signing).
 
@@ -14,7 +14,7 @@ This debug-signed preview is for test devices. Future in-place updates require a
 
 ## App screenshots
 
-The five phone screenshots below show the 0.11 interface. See the [0.16 activity waterfall](#reading-wi-fi-and-ble-activity) and [route test](docs/screens/route-test.png). The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
+The five phone screenshots below show the 0.11 interface. See the [0.17 Radar cards](#live-and-session-counts), [0.16 activity waterfall](#reading-wi-fi-and-ble-activity) and [route test](docs/screens/route-test.png). The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
 
 | Startup | Radar | Wi-Fi spectrum | Map | Satellites |
 | :--: | :--: | :--: | :--: | :--: |
@@ -24,13 +24,13 @@ The five phone screenshots below show the 0.11 interface. See the [0.16 activity
 
 [Open the ESP32 web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/)
 
-**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Web-Flasher.zip.sha256)
+**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/NHSpectrum-0.17-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/NHSpectrum-0.17-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/NHSpectrum-0.17-Web-Flasher.zip.sha256)
 
 The installer uses your display preference. The sun and moon switch between [white](docs/screens/flasher-white.png) and [black](docs/screens/flasher-black.png). The browser saves your choice on this device.
 
-**HUNTWARE 1.1.0** · [2 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/HUNTWARE-1.1.0-WROOM32-2MB.zip) · [4 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/HUNTWARE-1.1.0-WROOM32-4MB.zip). Each archive holds the three matching binaries. The web flasher already includes both sets and selects the detected capacity.
+**HUNTWARE 1.1.0** · [2 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/HUNTWARE-1.1.0-WROOM32-2MB.zip) · [4 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.17/HUNTWARE-1.1.0-WROOM32-4MB.zip). Each archive holds the three matching binaries. The web flasher already includes both sets and selects the detected capacity.
 
-Open **NHSpectrum-0.16-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
+Open **NHSpectrum-0.17-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
 
 1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
 2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
@@ -53,7 +53,13 @@ The flasher uses local Web Serial and includes both packages. It supports standa
 
 ### Live and session counts
 
-The four numbers on **Radar** and **Map** count current readings. Tap a Radar card to filter. A busy source can take multiple pages. The mixed view gives each active radio an early slot. Open **Scan log** from **Map** or **Settings** to compare the three counts below. Only the four log totals and their limit flags persist between sessions.
+<p align="center"><img src="docs/screens/radar-counters.png" width="540" alt="Radar cards with saved totals above live Now counts"></p>
+
+*Android 15 emulator with example counts.*
+
+The large number on each **Radar** card is the saved **Log** total. **Now** counts current readings across all Radar pages, before filtering. Pausing clears the live readings and preserves the totals. Tap a card to filter the plot and tap it again to show all radios. Map continues to show current counts.
+
+Open **Scan log** from **Map** or **Settings** for the separate **Seen** column. Only the four log totals and their limit flags persist between sessions.
 
 | Label | Meaning |
 | --- | --- |

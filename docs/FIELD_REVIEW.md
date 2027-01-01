@@ -22,6 +22,12 @@ The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024
 
 The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
 
+## Android 0.17 Radar cards
+
+- Compare the large number on each card with the Log column in Scan log. Check that Now counts all pages even when a card is selected. For Cell, compare Now with serving links only.
+- Pause scanning. All four cards should show Now 0 and keep their saved totals. Check that Seen appears only inside Scan log. Resume and verify that recent signals return.
+- Try a narrow screen and a larger system font. Check that two rows of cards remain readable when four cards no longer fit on one row.
+
 ## Android 0.16 and HUNTWARE 1.1.0
 
 - The host C++ checks use synthetic integer observations. Compile both board capacities and verify partition bounds. Check that the standalone archives match all six files embedded in the HTML.
