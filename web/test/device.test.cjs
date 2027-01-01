@@ -133,3 +133,36 @@ test("download mode gives restart guidance and releases serial",async () => {
   await assert.rejects(checkRunning(p,100),/tap EN/);
   assert.equal(p.closed,true);
 });
+
+test("a phone without Web Serial can copy the fixed site link, including manual fallback",async () => {
+  const html = fs.readFileSync(path.join(__dirname,"../public/index.html"),"utf8");
+  const nodes = Object.fromEntries(Array.from(html.matchAll(/ id="([^"]+)"/g), m=>[m[1],{
+    hidden:false, textContent:"", children:[], querySelector(){return {setAttribute(){}}}, append(){ }
+  }]));
+  nodes.desktopUrl.textContent = html.match(/id="desktopUrl">([^<]+)</)[1];
+  let copied;
+  const context = {window:{isSecureContext:true, addEventListener(){}},
+    navigator:{clipboard:{async writeText(text){copied = text}}},
+    document:{documentElement:{classList:{toggle(){},contains(){return false}}}, querySelector(){return {}},
+      createElement(){return {append(){}}}, createTextNode(){return {}}, getElementById(id){return nodes[id]}}};
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,"../public/ui.js"),"utf8"),context);
+  assert.equal(nodes.controls.hidden,true);
+  assert.equal(nodes.health.hidden,true);
+  assert.equal(nodes.desktop.hidden,false);
+  assert.match(nodes.description.textContent,/desktop Chrome or Edge/);
+  await nodes.copySite.onclick();
+  assert.equal(copied,"https://n00rzday1-ship-it.github.io/NHSpectrum/");
+  delete context.navigator.clipboard;
+  await nodes.copySite.onclick();
+  assert.match(nodes.notice.textContent,/Select the address/);
+});
+
+test("all controls and SVG symbols have unique IDs", () => {
+  const html = fs.readFileSync(path.join(__dirname,"../public/index.html"),"utf8");
+  const identifiers = Array.from(html.matchAll(/ id="([^"]+)"/g), m => m[1]);
+  assert.equal(identifiers.length,new Set(identifiers).size);
+  for (const [,ref] of html.matchAll(/<use href="#([^"]+)"/g)) {
+    assert.ok(html.includes('<symbol id="'+ref+'"'));
+  }
+  assert.match(html, /<button id="copy">/);
+});

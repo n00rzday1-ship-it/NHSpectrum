@@ -2,6 +2,10 @@
 
 The map uses osmdroid 6.1.20 and OpenStreetMap raster tiles. The map view is created on demand. Recording or viewing Radar with a pin keeps GPS active in the foreground. The hidden map pauses online tile loading. Leaving the app stops recording. The satellite view reports receiver GNSS data. It does not provide satellite imagery.
 
+## Nearby readings
+
+The blue dot marks your phone. The **Nearby** strip appears next to the live GPS readout when recent readings are available. Tap a symbol to see its radio source and any device hint. These groups have no transmitter coordinates. The totals below include neighboring cells. **Scan log** manages the counts separately from **Clear route**.
+
 ## Position and route
 
 - Wait for a precise GPS fix no older than ten seconds and with reported accuracy of 25 metres or better. A stale fix loses its live marker. Accuracy is the device estimate.

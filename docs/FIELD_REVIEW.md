@@ -22,6 +22,10 @@ The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024
 
 The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
 
+## Android 0.13
+
+The original in-app installer is retired. The website handles updates. The APK contains no installation packages. For this version verify Android links, USB diagnostics, repeated scans, log clearing and counts-only export independently of the desktop installation. Historical ROM fixture tests exercise previously used framing with a simulated peer.
+
 ## Verification and remaining work
 
 Use the build, firmware and emulator workflow results for the exact revision being evaluated. Compiling a target cannot establish physical compatibility. Do not distribute an unsigned build as a production release.
@@ -36,7 +40,7 @@ Use the build, firmware and emulator workflow results for the exact revision bei
 
 There is one local route, no multi-session database. Long sessions still incur full snapshot serialization, and abrupt process death can lose pending writes. The map relies on cached tiles when offline. Satellite imagery, calibrated RF samples, USB Wi-Fi/SDR drivers, firmware authenticity verification, Android flash backup and recovery are absent. Do not infer those capabilities from a connected device name or a successful CI build.
 
-### V.0.09 phone and companion checks
+### Historical V.0.09 phone and companion checks
 
 - On a dual-SIM handset, confirm the SIM labels and technology for BSNL and Airtel. Change the default data SIM and check for stale labels. Repeat with a single SIM, without a SIM, with phone permission denied and with location off. Treat missing observations as unavailable. Check that signal-only rows are excluded from route samples.
 - In Radar, tap a paired BLE reading and open Signal beep. Check the graph while walking toward and away from your own accessory. Test media volume, mute from either switch, recreation, stale readings and stopping. A power change alone cannot establish physical range.

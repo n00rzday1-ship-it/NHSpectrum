@@ -18,12 +18,16 @@ An illustrative diagnostics response follows.
 - The older WROOM and S3 profiles use additional message types. The console distinguishes explicitly marked simulation messages. USB observations stay separate from Android's measurements and route data.
 - Sequence numbers and device uptime are diagnostic. A board reboot can reset both. No cross-device clock alignment, replay protection or authenticated heartbeat is provided.
 
+## Serial status
+
+On a CH340 (1a86:7523), Android reads one raw USB packet at a time on the selected input endpoint. A completed idle timeout is normal. Early failures get at most two read retries while the same port is attached. Repeated unchanged monitor status lines are suppressed in the console. Heartbeats continue to update link state. A manual **status** request displays the next report.
+
+The WROOM companion initializes its radio for monitoring. A stopped board with a healthy queue and enough heap may therefore report **NOT_READY** before first use. The console keeps the measured state visible. A diagnostic with a failed queue or low heap still requires attention.
+
 ## Updates
 
-The in-app installer can start from USB serial with no HUNTWARE profile. It checks the classic ESP32 ROM signature, rejects board protection indicators and requires consistent JEDEC IDs with a 2 or 4 MiB capacity. It repeats the check on the same USB session immediately before writing. These checks do not identify the board layout, prove firmware authenticity or provide a backup. Use only a compatible ESP32 development board. ESP32-S3 and other chip families are unsupported.
+Starting with 0.13, **Term → Firmware**, **/firmware** and **Hardware → Open web flasher** launch [the desktop installer](https://n00rzday1-ship-it.github.io/NHSpectrum/). No serial data is attached to the URL. Opening the link requests neither a reset nor a ROM operation. On a phone, use **Copy link**. Open it on a computer in desktop Chrome or Edge and connect the ESP32 to that computer.
 
-Automatic detection first asks an existing download session for a sync reply. If the board needs a reset it uses DTR/RTS. For manual entry, hold BOOT, tap EN, then release BOOT before detection. After either detection method, the bridge pauses telemetry and holds the same ROM session for review. Closing setup requests a reset. Tap EN once if hardware reset fails. Disconnect invalidates the selection. For CH340 1a86:7523, Android reads one raw USB packet at a time on the selected input endpoint. A completed idle timeout is normal. Early failures get at most two read retries while the same port is attached. Flash writes are never replayed. The bundled images use a factory app at 0x10000. A trusted custom package must fit this layout. Do not assume support for arbitrary flash layouts or individual binary files.
+**Check HUNTWARE** can read the existing firmware profile before you decide whether to install. A working 1.0.1 link needs no reinstall. For installation, use a backed-up, compatible classic ESP32 development board with 2 or 4 MiB of flash. The desktop flasher checks its bundled package and requires explicit confirmation before writing. A power loss can leave a board unbootable. A verified transfer cannot establish firmware authenticity or a successful boot.
 
-Use only approved packages for that exact target. The ZIP must contain a bootloader, partition table and application image. The client bounds input, checks entries, reported capacity, image headers, chip ID, flash layout and application slot. The user must confirm sector erasure before the client can write. A checksum confirms transferred bytes only. It cannot prove a trusted source or a successful application boot.
-
-The Android path has no full-flash erase mode, backup or automatic recovery. A power loss can leave an unbootable board. The existing standalone desktop scripts perform a full erase after confirmation and are separate from the Android workflow. Use a spare device with a known recovery process for validation.
+See the [web flasher documentation](../web/README.md) for packaging, supported hardware and validation.

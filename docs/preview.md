@@ -1,23 +1,25 @@
 ---
-version: 0.12
-build_run: 52917868092
+version: 0.13
+build_run: 53094312877
 ---
 
-### Check your existing ESP32 before updating firmware
+### Keep your working HUNTWARE 1.0.1
 
-1. Release BOOT and connect over USB. In **Term → Connect**, wait for **HUNTWARE ready** and the version. The app still recognizes the previous WROOM 1.0.0 firmware.
-2. If the port opens without a version, tap **EN** once, then **Retry handshake**. On a laptop, **Check HUNTWARE** in the web flasher requests the version without starting an install.
-3. Use **Firmware → Update or reinstall…** only when you intend to replace a working installation. A ROM capacity check leaves flash unchanged. Back up the board first. Confirm writing only on a compatible, unprotected classic ESP32 with 2 or 4 MiB of flash.
+If **Term** already says **HUNTWARE ready**, you can keep the installed firmware. Updating the APK alone requires no board changes. **Term → Firmware**, `/firmware` and **Hardware → Open web flasher** open the same website. Use **Copy link** to move to desktop Chrome or Edge, with the board connected to the computer. The Android installer and its two firmware archives have been removed.
 
-### Changes
+### What changed
 
-- The Android USB reader now handles CH340 1a86:7523 idle timeouts separately from failed reads. The app retries identification at startup and after a missed heartbeat. The bundled WROOM 1.0.1 firmware carries its identity in periodic status messages.
-- Android checks for an existing download session before automatic reset. Flash errors include the operation that failed. The app distinguishes verified writes from a running companion.
-- Radar and Map show live readings and a separate **Seen** total for this app session. The totals count distinct reported identifiers, with no new location history. Cell IDs can share towers and Remote ID hints can overlap with BLE.
-- The [README gallery](https://github.com/n00rzday1-ship-it/NHSpectrum#app-screenshots) includes the previous interface with GPS coordinates removed.
+- **Hardware → Deauth waterfall** shows received packet counts over 60 seconds, per-channel peak signal, recent red deauth activity and the peak count per second. Amber shows disassociation. Tap a mark for details. These are reported events. Continuous RF power is unavailable.
+- **Term** folds repeated identical status reports. A stopped monitor can report that the radio is not ready before first use.
+- **Radar** uses display names and advertised services for icons including TVs, headsets, watches, vehicles and mesh. Tap to see the underlying radio. The icons are hints.
+- **Map** shows the receiver as a blue dot and groups nearby live readings by icon next to the GPS information. No transmitter coordinates are inferred.
+- **Scan log** in Radar, Map and Settings exports counts as CSV or pauses scans and clears the log. **Now** is live. **Seen** counts distinct IDs in the session. The large log total adds sessions until cleared. The same device may count again on a new launch or a changed ID. Only counters and limit flags persist. The CSV excludes coordinates and device identifiers. Use **Clear route** separately for recorded paths.
+- **Hardware → Field guide** includes a Waterfall topic and a [setup guide for optional on-device AI](https://github.com/n00rzday1-ship-it/NHSpectrum#using-the-field-guide).
 
 ### Verification
 
-The [APK build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/52917868092) passed 70 unit tests. The [Android emulator checks](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/52917868198) passed 13 tests each on API 29 and 35. Android lint reported 0 errors and 32 warnings.
+The [APK build](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/53094312877) passed 72 unit tests. The [emulator suite](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/runs/53094312952) passed 19 tests each on Android 10 and 15. Android lint reported 0 errors and 33 warnings, including dependency updates and unused resources. All 12 web checks passed with simulated USB where required.
 
-Android and web transfer tests use simulated USB peers with the actual firmware images. No physical phone-to-CH340 flash or reboot was verified. If a connection still fails, report the last stage, UI error and device model with private details removed.
+[View the waterfall test screenshot](https://github.com/n00rzday1-ship-it/NHSpectrum/blob/main/docs/screens/waterfall-test.png)
+
+Physical USB operation, real-world packet counts and optional model inference still need a compatible phone and board. The emulator chart fixture uses labelled test data. No demo readings are injected into the app.

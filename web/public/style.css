@@ -109,3 +109,6 @@ nav{height:66px;gap:12px}.brand{font-size:1.08rem;gap:5px}.brand img{width:35px}
 .workspace:has(#review:not([hidden])) .board{display:none}.workspace:has(#review:not([hidden])) .copy{padding-bottom:22px}
 }
 @media(max-width:370px){.apk{font-size:.76rem}.specs div{padding:0 11px}.specs b{font-size:.86rem}.icon{padding:6px}.brand{font-size:.96rem}.brand img{width:30px}nav{gap:8px}}
+
+#desktop {margin-top:24px}
+#desktopUrl {font:500 .88rem/1.5 ui-monospace,monospace; overflow-wrap:anywhere; color:var(--muted); user-select:all; margin:12px 0}

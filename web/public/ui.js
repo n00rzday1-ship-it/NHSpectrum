@@ -207,9 +207,25 @@ if (usable) {
   log("Web Serial ready. Firmware packages loaded.","success");
   log("Waiting for a USB port. Detection leaves flash unchanged.");
 } else {
-  const reason = serialAvailable ? "Missing flasher files. Extract the entire ZIP or reload the hosted site." :
-    "Open this page in desktop Chrome or Edge for USB access. On Android, use Term › Firmware in the app.";
-  status("Unavailable","error");
-  notice(reason);
-  log(reason,"error");
+  if (serialAvailable) {
+    const reason = "Missing flasher files. Extract the entire ZIP or reload the hosted site.";
+    status("Unavailable","error");
+    notice(reason);
+    log(reason,"error");
+  } else {
+    el("controls").hidden = el("health").hidden = true;
+    el("desktop").hidden = false;
+    el("description").textContent = "Open this link in desktop Chrome or Edge and connect the board to that computer by USB.";
+    el("copySite").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(el("desktopUrl").textContent);
+        notice("Link copied. Open it on your computer.",true);
+      } catch {
+        notice("Select the address above and copy it to your computer.");
+      }
+    };
+    status("Desktop required");
+    notice("Already seeing HUNTWARE ready in the app? You can keep the installed firmware.", true);
+    log("USB flashing requires a secure browser with Web Serial.");
+  }
 }
