@@ -4,9 +4,9 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.15](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.15/NHSpectrum-0.15-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum 0.16](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
-**Moving from the GitHub 0.14 test build** — The debug signing certificate changed in 0.15. Export your route from **Map** and your counters from **Scan log → Export counts CSV**. Then uninstall 0.14, install 0.15 and grant permissions again. Uninstalling clears private data, including any imported AI model. Keep the downloaded model file outside app storage. A working HUNTWARE 1.0.1 board needs no firmware update.
+**Moving from the 0.15 test build** — Export routes in **Map**, export counts from **Scan log** and keep any model file in Downloads before removing the older app. The debug certificates differ. Uninstall 0.15 before installing 0.16. Uninstalling clears private app data. Grant permissions again after installing 0.16. A HUNTWARE 1.0.1 board can still use the management console. Install 1.1.0 to add board activity to the phone alerts.
 
 This debug-signed preview is for test devices. Future in-place updates require a consistent [Android signing identity](https://developer.android.com/studio/publish/app-signing).
 
@@ -14,7 +14,7 @@ This debug-signed preview is for test devices. Future in-place updates require a
 
 ## App screenshots
 
-The five phone screenshots below show the 0.11 interface. For version 0.15, see the [route test](docs/screens/route-test.png) and [waterfall preview](#reading-the-esp32-waterfall). The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
+The five phone screenshots below show the 0.11 interface. See the [0.16 activity waterfall](#reading-wi-fi-and-ble-activity) and [route test](docs/screens/route-test.png). The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
 
 | Startup | Radar | Wi-Fi spectrum | Map | Satellites |
 | :--: | :--: | :--: | :--: | :--: |
@@ -24,9 +24,13 @@ The five phone screenshots below show the 0.11 interface. For version 0.15, see 
 
 [Open the ESP32 web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/)
 
-**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.15/NHSpectrum-0.15-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.15/NHSpectrum-0.15-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.15/NHSpectrum-0.15-Web-Flasher.zip.sha256)
+**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/NHSpectrum-0.16-Web-Flasher.zip.sha256)
 
-Open **NHSpectrum-0.15-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
+The installer uses your display preference. The sun and moon switch between [white](docs/screens/flasher-white.png) and [black](docs/screens/flasher-black.png). The browser saves your choice on this device.
+
+**HUNTWARE 1.1.0** · [2 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/HUNTWARE-1.1.0-WROOM32-2MB.zip) · [4 MiB WROOM bundle](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.16/HUNTWARE-1.1.0-WROOM32-4MB.zip). Each archive holds the three matching binaries. The web flasher already includes both sets and selects the detected capacity.
+
+Open **NHSpectrum-0.16-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
 
 1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
 2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
@@ -118,12 +122,12 @@ Tap the spectrum preview on **Radar** to open the full chart. Select a band and 
 
 Connect via USB OTG and open **Term**. Use `/detect` to review the inventory. Choose **Connect** for a single serial port or select one in **Hardware**. Allow Android’s USB prompt. Release BOOT and wait for **HUNTWARE ready** and the firmware version. If an installed board stays at **USB open**, tap **EN** once with BOOT released, then choose **Retry handshake**. A serial connection alone does not establish which firmware is running.
 
-If you flashed on a laptop, use **Check HUNTWARE** on the [web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/) to read the version before moving the board to Android. This check sends only `hello` and leaves flash unchanged. A board running `huntware-wroom32-1.0.0` can connect directly. The new `1.0.1` build also identifies itself in its five-second status messages.
+If you flashed on a laptop, use **Check HUNTWARE** on the [web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/) to read the version before moving the board to Android. This check sends only `hello` and leaves flash unchanged. A board running `huntware-wroom32-1.0.0` can connect directly. Versions 1.0.1 and 1.1.0 also identify themselves in status messages.
 
 - `/wifi` and `/ble` summarize local phone diagnostics. `/alerts` reads deauthentication and disassociation counters from compatible passive firmware. A management event by itself does not establish an attack.
 - The built-in lab commands on supported firmware produce clearly labelled synthetic events. The diagnostics-only build keeps its radios off.
 - **Firmware** opens the [web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/). The app never enters ROM mode or writes to flash.
-- A working **HUNTWARE ready** link on 1.0.1 needs no reinstall. A stopped monitor can report **Radio NOT_READY** before first use. For a radio check, repeat the self-test while the monitor is active. If the radio still reports an error, save the exact message before disconnecting.
+- Earlier firmware with a stopped monitor can report **Radio NOT_READY** before first use. For a radio check, repeat the self-test while the monitor is active. If the radio still reports an error, save the exact message before disconnecting.
 - Repeated identical monitor status lines are hidden. Type **status** to request another reading.
 
 ### Using the field guide
@@ -137,9 +141,23 @@ If you flashed on a laptop, use **Check HUNTWARE** on the [web flasher](https://
 
 ### Reading Wi-Fi and BLE activity
 
-Open **Hardware → Wi-Fi & BLE activity**. This chart works without USB. The left half shows completed Wi-Fi batches. The right half groups unpaired BLE advertisements over eight seconds. Each four-second row shows the highest count observed in each 5 dB band. New rows appear at the top. Tap a row for the number of observations and peak signal. Dark areas have no measurement. The horizontal scale is received strength. The colors count IDs.
+Start phone scanning. For combined results, connect an ESP32-WROOM-32 running HUNTWARE 1.1.0 in **Term**, then select **Hardware → Deauth waterfall → Start passive monitor**. In **Wi-Fi & BLE activity**, check the active receiver and channel. The upper graph shows the latest count distribution for each receiver. The label above it shows the total IDs and reading age. The board alternates six seconds of fixed-channel Wi-Fi with three seconds of passive BLE. During the BLE window it cannot see Wi-Fi management events. If BLE initialization fails, the chart reports Wi-Fi only.
 
-Red notices flag a high concentration of repeated or changing names, unusually strong clusters or a repeated decline in both reception and count. A compatible connected board can also show a deauth burst on Radar. A phone scan cannot distinguish a deliberate jammer from other causes of interference. A crowd, legitimate mesh, rotating addresses, walls or movement can change the pattern. Check your own equipment before drawing conclusions. The [evaluation notes](docs/FIELD_REVIEW.md#android-015) explain the limits.
+**Radar** and **Hardware** share 12-second red warnings. A matching pattern from both receivers gets one **Phone + ESP32** label. The label describes coincident evidence, without establishing that both saw the same source. Counts stay separate. The board does not add devices to the phone radar or GPS log.
+
+| Warning | Evidence | Also consistent with |
+| --- | --- | --- |
+| Possible spam | Repeated names on many distinct IDs or many strong advertisements in a narrow strength range | Crowds, rotating addresses or a dense managed network |
+| Possible interference or jamming | Both the number of IDs and the strongest reading fall sharply for two non-empty windows after three baseline windows | Movement, obstruction or normal radio changes |
+| Possible evil twin | One visible name on different IDs has conflicting security. The phone checks open against WPA or WEP in one batch. ESP32 checks the privacy bit twice on both sides on the selected channel. | Guest networks or a planned security change |
+
+Tap a four-second row to inspect one part of the last two minutes. New rows appear at the top. Each lane shows the largest completed count per 5 dB band for that receiver. Blue to red means increasing density. A red edge marks a warning. Gaps have no sample. This measures received advertisements and cannot provide a continuous RF spectrum, prove intent or confirm an attacker. Keep auto-connect off for unfamiliar networks and check unexpected changes with the network owner.
+
+<p align="center">
+  <a href="docs/screens/activity-test.png"><img src="docs/screens/activity-test.png" alt="Test data showing separate phone and ESP32 receivers, two Wi-Fi warnings combined into one red message and a BLE observation gap" width="360"></a>
+</p>
+
+*Android emulator with synthetic counts for display testing. Real captures depend on the listening windows and may have longer gaps.*
 
 ### Reading the ESP32 waterfall
 
@@ -180,7 +198,7 @@ After a successful Android build on `main`, set the new version and build run ID
 
 ### Firmware
 
-The [firmware workflow](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/firmware-wroom.yml) also produces standalone packages. For the web packages and related fixture tests, install PlatformIO and run `python tools/bundle_companion.py`. The ZIPs live in `build/desktop-packages`. The CI build verifies both bundles remain outside the Android APK. See [web build steps](web/README.md).
+The [firmware workflow](https://github.com/n00rzday1-ship-it/NHSpectrum/actions/workflows/firmware-wroom.yml) also produces standalone packages. For the web packages and related fixture tests, install PlatformIO and g++ with UBSan and run `python tools/bundle_companion.py`. The ZIPs live in `build/desktop-packages`. The CI build verifies both bundles remain outside the Android APK. See [web build steps](web/README.md).
 
 ## Engineering notes
 
