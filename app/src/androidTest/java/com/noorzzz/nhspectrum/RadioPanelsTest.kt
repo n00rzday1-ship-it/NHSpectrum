@@ -17,6 +17,8 @@ import com.noorzzz.nhspectrum.data.models.BleSignal
 import com.noorzzz.nhspectrum.data.models.ScanSnapshot
 import com.noorzzz.nhspectrum.data.models.WifiSignal
 import com.noorzzz.nhspectrum.ui.screens.RadioDetails
+import com.noorzzz.nhspectrum.ui.screens.RadarCounters
+import com.noorzzz.nhspectrum.data.models.SeenCount
 import com.noorzzz.nhspectrum.hardware.EventWaterfall
 import com.noorzzz.nhspectrum.ui.screens.AccessoryLocator
 import com.noorzzz.nhspectrum.ui.screens.CellSummary
@@ -28,6 +30,40 @@ import org.junit.Test
 /** Local fixtures only. Nothing is transmitted or injected into the actual scan repository. */
 class RadioPanelsTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun radarCardsKeepTotalsWhileFilteringAndLosingLiveReadings() {
+        val totals = listOf(SeenCount(70), SeenCount(294), SeenCount(7), SeenCount(0))
+        var live by mutableStateOf(intArrayOf(2,289,2,0))
+        var filter by mutableIntStateOf(-1)
+        ui.setContent {
+            NHSpectrumTheme {
+                Column(Modifier.testTag("radar-counters").background(com.noorzzz.nhspectrum.ui.theme.Bg).padding(12.dp)) {
+                    RadarCounters(totals,live,filter) { filter=it }
+                }
+            }
+        }
+        fun card(title: String, total: String, now: Int) =
+            ui.onNode(hasText(title) and hasText(total) and hasText("Now $now") and hasClickAction())
+        card("WI-FI","70",2).assertIsDisplayed()
+        card("BLE","294",289).assertIsDisplayed()
+        card("CELL","7",2).assertIsDisplayed()
+        card("DRONE","0",0).assertIsDisplayed()
+        ui.onAllNodesWithText("Seen", substring=true, useUnmergedTree=true).assertCountEquals(0)
+        val bitmap = ui.onNodeWithTag("radar-counters").captureToImage().asAndroidBitmap()
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.openFileOutput("radar-partial.png",android.content.Context.MODE_PRIVATE).use {
+            org.junit.Assert.assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+        }
+        ctx.getFileStreamPath("radar-partial.png").renameTo(ctx.getFileStreamPath("radar-check.png"))
+        card("BLE","294",289).performClick()
+        card("BLE","294",289).assertIsSelected()
+        card("WI-FI","70",2).assertIsDisplayed()
+        ui.runOnIdle { live = IntArray(4) }
+        card("BLE","294",0).assertIsSelected().performClick()
+        card("BLE","294",0).assertIsNotSelected()
+        card("WI-FI","70",0).assertIsDisplayed()
+        card("CELL","7",0).assertIsDisplayed()
+    }
 
     @Test fun phoneActivityShowsWarningsWithoutUsbAndAllowsInspectingGaps() {
         val monitor = com.noorzzz.nhspectrum.data.models.ActivityMonitor()

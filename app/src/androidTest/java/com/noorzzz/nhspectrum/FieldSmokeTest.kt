@@ -25,7 +25,8 @@ class FieldSmokeTest {
         }
         ui.onNodeWithText("Allow access").assertIsDisplayed()
         ui.onNodeWithText("RADAR PAUSED").assertExists()
-        ui.onAllNodesWithText("Seen 0", useUnmergedTree = true).assertCountEquals(0)
+        ui.onAllNodesWithText("Seen", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        ui.onAllNodesWithText("Now 0", useUnmergedTree = true).assertCountEquals(4)
         ui.onNodeWithText("Scan log").assertDoesNotExist()
         ui.onNodeWithText("LIVE OBSERVATIONS").assertDoesNotExist()
         ui.onAllNodesWithText("0", useUnmergedTree = true).assertCountEquals(4)

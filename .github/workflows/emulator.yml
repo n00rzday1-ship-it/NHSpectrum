@@ -79,12 +79,12 @@ jobs:
           # Copy the labelled test render before Gradle removes the app.
           (
             for i in $(seq 1 480); do
-              for image in activity-check.png waterfall-check.png; do
+              for image in radar-check.png activity-check.png waterfall-check.png; do
                 if ! test -s "$image" && adb shell run-as com.noorzzz.nhspectrum test -f "files/$image" >/dev/null 2>&1; then
                   adb exec-out run-as com.noorzzz.nhspectrum cat "files/$image" > "$image.tmp" && mv "$image.tmp" "$image"
                 fi
               done
-              if test -s waterfall-check.png && test -s activity-check.png; then exit; fi
+              if test -s waterfall-check.png && test -s activity-check.png && test -s radar-check.png; then exit; fi
               sleep 2
             done
           ) &
@@ -94,12 +94,11 @@ jobs:
             exit 1
           }
           kill "$watcher" 2>/dev/null || true
-          if test -s activity-check.png; then
-            cp activity-check.png app/build/reports/androidTests/connected/
-          fi
-          if test -s waterfall-check.png; then
-            cp waterfall-check.png app/build/reports/androidTests/connected/
-          fi
+          for image in radar-check.png activity-check.png waterfall-check.png; do
+            if test -s "$image"; then
+              cp "$image" app/build/reports/androidTests/connected/
+            fi
+          done
           if [ "$ROUTE_CHECK" = true ] || [ "$MODEL_CHECK" = true ]; then
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

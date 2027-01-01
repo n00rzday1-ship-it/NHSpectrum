@@ -3,6 +3,7 @@ package com.noorzzz.nhspectrum.ui.screens
 import android.hardware.*
 import android.view.Surface as DisplayRotation
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.*
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,9 +170,55 @@ private fun ScanSnapshot.readings() = buildList {
         RadioIcon.DRONE, it.rssi, it.lastSeen)) }
 }
 
+/** Logged totals stay independent of the live plot, its filter and pagination. */
+@Composable
+internal fun RadarCounters(
+    logged: List<SeenCount>, live: IntArray, filter: Int, onFilter: (Int) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val minCard = maxOf(70, logged.maxOf { it.toString().length } * 9)
+        val columns = if (maxWidth.value >= minCard * 4 * LocalDensity.current.fontScale) 4 else 2
+        val gap = 6.dp
+        val cardWidth = (maxWidth - gap * (columns - 1)) / columns
+        val available = (cardWidth.value - 6f) / LocalDensity.current.fontScale
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            for (start in labels.indices step columns) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (i in start until start + columns) {
+                        val name = labels[i]
+                        val color = colors[i]
+                        val total = logged[i].toString()
+                        val now = "Now ${live[i]}"
+                        Surface(
+                            onClick = { onFilter(if (filter == i) -1 else i) },
+                            modifier = Modifier.weight(1f).semantics { selected = filter == i },
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (filter == i) color.copy(alpha = .18f) else Panel
+                        ) {
+                            Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioGlyph(RadioIcon.values()[i], color, Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(name, fontSize = 10.sp, lineHeight = 15.sp, color = TextDim, letterSpacing = .4.sp)
+                                }
+                                Text(total, modifier = Modifier.semantics { contentDescription = "$total logged" },
+                                    color = color, fontSize = minOf(21f, available / (.66f * total.length)).sp,
+                                    fontWeight = FontWeight.Bold, lineHeight = 26.sp, letterSpacing = 0.sp)
+                                Text(now, color = TextPrimary, lineHeight = 17.sp, letterSpacing = 0.sp,
+                                    fontSize = minOf(12f, available / (.63f * now.length)).sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit, spectrum: () -> Unit) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val logged by vm.logged.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
     val wifi by vm.wifiStatus.collectAsStateWithLifecycle()
@@ -190,6 +238,11 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
             for (i in 0 until (groups.maxOfOrNull { it.size } ?: 0)) {
                 groups.forEach { group -> group.getOrNull(i)?.let { add(it) } }
             }
+        }
+    }
+    val live = remember(all, running) {
+        IntArray(labels.size).also { counts ->
+            if (running) all.forEach { counts[it.group]++ }
         }
     }
     val filtered = remember(all,filter) { all.filter { filter == -1 || it.group == filter } }
@@ -214,23 +267,10 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                labels.forEachIndexed { i, name ->
-                    val color = colors[i]
-                    Surface(onClick = { filter = if (filter == i) -1 else i; picked = null; page = 0 },
-                        modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
-                        color = if (filter == i) color.copy(alpha = .18f) else Panel) {
-                        Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioGlyph(RadioIcon.values()[i], color, Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .4.sp)
-                            }
-                            Text(all.count { it.group == i }.toString(), color = color, fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold, lineHeight = 25.sp)
-                        }
-                    }
-                }
+            RadarCounters(logged,live,filter) {
+                filter = it
+                picked = null
+                page = 0
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ReadingAge(running, snapshot.wifi.maxOfOrNull { it.lastSeen }, config.wifi, Modifier.weight(1f))
