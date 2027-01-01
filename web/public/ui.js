@@ -231,7 +231,7 @@ if (usable) {
       }
     };
     status("Desktop required");
-    notice("For combined Wi-Fi and BLE alerts, use HUNTWARE 1.1.0 with NHSpectrum 0.16.", true);
+    notice("For combined Wi-Fi and BLE alerts, use HUNTWARE 1.1.0 with NHSpectrum 0.16 or later.", true);
     log("USB flashing requires a secure browser with Web Serial.");
   }
 }
