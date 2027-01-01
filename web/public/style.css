@@ -91,7 +91,7 @@ h2 svg{color:var(--accent)}
 #copy svg{width:17px;height:17px}
 #log{height:140px;overflow:auto;background:var(--inset);padding:18px 26px;font:.875rem/1.9 var(--mono);color:var(--text);overflow-wrap:anywhere}
 #log div{display:flex;gap:20px}
-time{color:var(--muted)}
+time{color:var(--muted);flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 #log .success,#pct{color:var(--good)}
 #log .error{color:var(--alert)}
 details{padding:0 4px}

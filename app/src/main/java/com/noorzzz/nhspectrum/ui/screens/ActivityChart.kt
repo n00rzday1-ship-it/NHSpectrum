@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.noorzzz.nhspectrum.data.models.RadioHealth
 import com.noorzzz.nhspectrum.ui.theme.*
@@ -96,15 +97,48 @@ internal fun ActivityChart(data: RadioHealth) {
                 color = if (wifi) WifiColor else BleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
+    val recent = List(lanes) { i ->
+        val board = paired && i%2==1
+        data.samples.filter { it.wifi==(i<lanes/2) && it.board==board }
+            .maxByOrNull { it.second }
+    }
     Row(Modifier.fillMaxWidth()) {
         repeat(lanes) { i ->
             val board = paired && i%2==1
-            val last = data.samples.lastOrNull { it.wifi==(i<lanes/2) && it.board==board }
+            val last = recent[i]
             Column(Modifier.weight(1f)) {
                 Text(if (board) "ESP32" else "Phone",fontSize=11.sp,color=TextPrimary)
                 Text(last?.let { "${it.count} · ${data.second-it.second}s" } ?: "—",
                     fontSize=11.sp,color=TextDim)
             }
+        }
+    }
+    // Trace only the latest histogram in each lane. Age above the trace and
+    // empty rows below separate a quiet interval from continuous reception.
+    Canvas(Modifier.fillMaxWidth().height(42.dp).background(Color(0xFF040D1E))
+        .semantics { contentDescription = "Latest ID counts by signal strength" }) {
+        val dx = size.width / columns
+        val bottom = size.height - 1.dp.toPx()
+        val chartHeight = bottom-3.dp.toPx()
+        for (i in 1 until 4) {
+            val y=size.height*i/4
+            drawLine(Color(0xFF16304A),Offset(0f,y),Offset(size.width,y))
+        }
+        recent.forEachIndexed { lane, sample ->
+            val x = lane*20*dx
+            if (lane!=0) drawLine(TextDim,Offset(x,0f),Offset(x,size.height))
+            if (sample == null || sample.levels.size!=20) return@forEachIndexed
+            val color = if (sample.wifi) WifiColor else BleColor
+            val path = Path().apply {
+                moveTo(x,bottom)
+                sample.levels.forEachIndexed { i, n ->
+                    val level = (32-Integer.numberOfLeadingZeros(n)).coerceAtMost(8)
+                    lineTo(x+(i+.5f)*dx,bottom-chartHeight*level/8)
+                }
+                lineTo(x+20*dx,bottom)
+            }
+            drawPath(path,Brush.verticalGradient(listOf(color.copy(alpha=.45f),color.copy(alpha=.05f))))
+            drawPath(path,color,style=Stroke(1.3.dp.toPx()))
         }
     }
     val cells = IntArray(30*columns)
@@ -167,7 +201,7 @@ internal fun ActivityChart(data: RadioHealth) {
         }
     }
     Spacer(Modifier.fillMaxWidth().height(5.dp).background(Brush.horizontalGradient(intensity.drop(1))))
-    Text("1 to 128+ IDs per 5 dB band · dark means no sample", fontSize = 11.sp, color = TextDim)
+    Text("Latest count above · 1 to 128+ IDs per 5 dB band · gaps are empty", fontSize = 11.sp, color = TextDim)
     Text("Red edge · warning in this 4 s row",fontSize = 11.sp,color = Color(0xFFFF8096))
     val detail = data.samples.filter { if (chosen != null) it.second/4 == chosen else it.warning != null || it.mixed }
     if (chosen != null && detail.isEmpty()) Text("No samples in this row.", color = TextDim)

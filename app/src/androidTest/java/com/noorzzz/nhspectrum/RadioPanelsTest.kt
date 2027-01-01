@@ -88,13 +88,15 @@ class RadioPanelsTest {
     @Test fun combinedActivityRendersSeparateReceiverLanesAndOneWarning() {
         val rows = mutableListOf<com.noorzzz.nhspectrum.data.models.ActivitySample>()
         for (i in 0..29) for (lane in 0..3) {
-            if (i%3==1 && lane==2) continue
+            if ((i%3==1 && lane==2) || (i%2==0 && lane==3)) continue
+            val center = 8+lane+((i/4+lane)%3)
+            val height = if (lane==1 && i%7==0) 6 else 3+(i*7+lane)%3
             val bins = List(20) { n ->
-                val d=kotlin.math.abs(n-11-((i+lane)%3))
-                if (d>5) 0 else 1 shl (5-d)
+                val d=kotlin.math.abs(n-center)
+                if (d>height) 0 else 1 shl (height-d)
             }
             rows.add(com.noorzzz.nhspectrum.data.models.ActivitySample(
-                120L-i*4, lane<2, bins.sum(), -40+((i+lane)%3)*5, levels=bins,
+                120L-i*4, lane<2, bins.sum(), -120+(center+height)*5, levels=bins,
                 board=lane%2==1, mixed=i==0 && lane<2))
         }
         val state=com.noorzzz.nhspectrum.data.models.RadioHealth(120,rows,"Wi-Fi · CH 6")
@@ -109,6 +111,8 @@ class RadioPanelsTest {
         }
         ui.onNodeWithText("Phone + ESP32 · Possible evil twin",substring=true).assertIsDisplayed()
         ui.onAllNodesWithText("ESP32").assertCountEquals(2)
+        ui.onNodeWithContentDescription("Latest ID counts by signal strength").assertIsDisplayed()
+        ui.onNodeWithText("190 · 0s").assertExists()
         val bitmap=ui.onNodeWithTag("combined-check").captureToImage().asAndroidBitmap()
         val ctx=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         ctx.openFileOutput("activity-partial.png",android.content.Context.MODE_PRIVATE).use {
