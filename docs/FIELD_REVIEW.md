@@ -22,6 +22,14 @@ The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024
 
 The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
 
+## Android 0.14
+
+- Keep scan results separate from session totals. Replay a batch with a missing access point and let the clock advance without more callbacks. Confirm that the UI removes expired rows and keeps the distinct counts. Repeat across pause and resume. On a physical phone, check how long Android leaves gaps between scans.
+- Begin a route with an accurate fix, move, change tabs and return. Verify the hand tip stays aligned while panning and zooming. Verify the red trace starts at the first fix. Distinguish the dashed destination guide from the solid recorded line. Test lost fixes, poor accuracy and stationary drift.
+- Check the guide while offline. Ask “What is AI?” and “APK എന്താണ്?”. Change tabs and rotate. Check that a rejected download leaves the installed model intact. Switch AI off, restart the app and confirm the saved setting.
+- Compare **Burst view** and **Channels** using the same minute of events. Repeat the handshake, then restart the board. A new boot should reset old events. Terminal history and the chart have separate lifetimes.
+- Two extra Android 15 emulator checks are opt-in on pushes that trigger the UI workflow. Include `[model-check]` in the commit message to import the hash-pinned 347 MB Qwen3 model, reject an invalid replacement and test local inference. Include `[route-check]` to use synthetic GPS fixes on a disposable emulator and check the rendered pin and line. The model and test input files are excluded from the APK.
+
 ## Android 0.13
 
 The original in-app installer is retired. The website handles updates. The APK contains no installation packages. For this version verify Android links, USB diagnostics, repeated scans, log clearing and counts-only export independently of the desktop installation. Historical ROM fixture tests exercise previously used framing with a simulated peer.

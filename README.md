@@ -4,9 +4,9 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 ## Android releases
 
-**[Download NHSpectrum V.0.13](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.13/NHSpectrum-0.13-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
+**[Download NHSpectrum V.0.14](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.14/NHSpectrum-0.14-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
-**Installing over the GitHub 0.12 test build** — The 0.12 and 0.13 APKs have different debug signing certificates. Export any saved route from **Map** before uninstalling 0.12. Uninstalling removes local app data. Install 0.13 and grant the required permissions again. A working HUNTWARE 1.0.1 board can stay on its current firmware.
+**Moving from the GitHub 0.13 test build** — The debug signing certificate changed in 0.14. Export your route from **Map** and your counters from **Scan log → Export counts CSV**. Then uninstall 0.13, install 0.14 and grant permissions again. Uninstalling clears private data, including any imported AI model. Keep the downloaded model file outside app storage. A working HUNTWARE 1.0.1 board needs no firmware update.
 
 This debug-signed preview is for test devices. Future in-place updates require a consistent [Android signing identity](https://developer.android.com/studio/publish/app-signing).
 
@@ -14,7 +14,7 @@ This debug-signed preview is for test devices. Future in-place updates require a
 
 ## App screenshots
 
-The five phone screenshots below show the 0.11 interface. See the [0.13 waterfall preview](#reading-the-esp32-waterfall) for the new chart. The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
+The five phone screenshots below show the 0.11 interface. For version 0.14, see the [route test](docs/screens/route-test.png) and [waterfall preview](#reading-the-esp32-waterfall). The map and sky view have their GPS coordinates removed. Select a screen to see the full image.
 
 | Startup | Radar | Wi-Fi spectrum | Map | Satellites |
 | :--: | :--: | :--: | :--: | :--: |
@@ -24,9 +24,9 @@ The five phone screenshots below show the 0.11 interface. See the [0.13 waterfal
 
 [Open the ESP32 web flasher](https://n00rzday1-ship-it.github.io/NHSpectrum/)
 
-**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.13/NHSpectrum-0.13-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.13/NHSpectrum-0.13-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.13/NHSpectrum-0.13-Web-Flasher.zip.sha256)
+**[Download the single-file ESP32 flasher](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.14/NHSpectrum-0.14-Flasher.html)** · [Offline flasher ZIP](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.14/NHSpectrum-0.14-Web-Flasher.zip) · [SHA-256](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.14/NHSpectrum-0.14-Web-Flasher.zip.sha256)
 
-Open **NHSpectrum-0.13-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
+Open **NHSpectrum-0.14-Flasher.html** in desktop Chrome or Edge. It includes the USB installer and firmware. A USB data cable is required. Close any other serial monitor. If using the ZIP, extract the full archive and open **index.html**. On Android, **Term → Firmware**, the `/firmware` command and **Hardware → Open web flasher** open the same website. **Copy link** lets you move the address to your computer.
 
 1. Back up your board before installation. Choose **Connect ESP32** and select the serial port. With a CH340 adapter it may appear as USB Serial.
 2. If sync fails, turn on **Manual BOOT**. With USB connected, hold **BOOT**, tap **EN**, release **BOOT**, then select **Connect ESP32** again.
@@ -53,15 +53,17 @@ The large numbers on **Radar** and **Map** are the log totals since you last cle
 
 | Label | Meaning |
 | --- | --- |
-| Now | Live readings only. Radar uses serving cells. Map and Scan log include neighbors. |
+| Now | Live readings only. Radar and Map use serving cells. Scan log includes neighbors. |
 | Seen | Distinct reported IDs in this app session. Pausing, resuming and expiring a reading preserve this count. |
 | Log | Sum of the session counts. A device can count again after a fresh launch or an address change. |
+
+Each successful Wi-Fi update replaces the previous batch. Duplicate and pre-resume samples drop out. The app checks ages every second. Wi-Fi expires after 12 seconds, BLE and Remote ID hints after 6 seconds and modem readings after 20 seconds. If [Android delays a scan](https://developer.android.com/develop/connectivity/wifi/wifi-scan), **Now** may reach zero between batches. A gap means no recent report. It cannot establish that a device left the area.
 
 Each category holds up to 10,000 session-only ID digests in memory. A plus sign means the limit was exceeded. Hidden Bluetooth addresses and cells without a usable identity stay out of **Seen**. Multiple cells can share one tower. Remote ID hints overlap with BLE.
 
 - Tap **Scan log** in Radar, Map or Settings. **Export counts CSV** saves category totals only. The file contains no IDs or coordinates and cannot be used as a WiGLE device upload.
 - **Clear scan log → Pause and clear** pauses phone scans, resets all counts and clears recent readings, Wi-Fi channel history, console and waterfall. A connected board can send new messages. **Map → Clear route** handles saved routes separately.
-- A TV, headphones, watch, car, mesh or other symbol is a hint from a display name or advertised service. Tap it to check Wi-Fi or BLE. Ambiguous names keep the radio icon. The **Nearby** strip beside your GPS information groups live readings. The blue dot marks your phone. Signal strength alone cannot locate the other devices.
+- A TV, headphones, watch, car, mesh or other symbol is a hint from a display name or advertised service. Tap it to check Wi-Fi or BLE. Ambiguous names keep the radio icon. The **Here** strip follows the green hand pin on the map. Tap a symbol for its source. For a paired, advertising BLE accessory, choose **My accessory** to see signal changes as you walk. The pin marks the phone. Signal strength alone cannot locate a transmitter.
 
 Choose sources under **Settings**. Use **Allow access** to grant precise location and the permissions needed by enabled sources. Android can deny or rate-limit results. If another source needs permission, check **Scan → Allow access**. **Pause** clears live readings and stays in effect across restarts. **Resume** restores automatic foreground scanning. Leaving the app stops scanning and ends route recording. Returning never starts a recording. Stop a connected USB board separately.
 
@@ -93,7 +95,13 @@ Tap the spectrum preview on **Radar** to open the full chart. Select a band and 
 
 1. Check that Radar shows **LIVE OBSERVATIONS** to include fresh aggregate radio samples. To record only your route, leave scanning paused.
 2. Grant precise location on **Map**. Wait for a fresh GPS fix with reported accuracy of 25 m or better. Hold the map until the red marker appears, or pan and tap **Pin center**. Tap **Unpin** to clear it. The dashed line shows a direct bearing, without street routing.
-3. Tap **Start wardriving**. Keep the app in the foreground. After you stop, choose **JSON** for time-stamped receiver samples or **GeoJSON** for geographic features. The [map guide](MAP_CONFIGURATION.md) explains the fields and limits.
+3. Tap **Start wardriving** to save the first fix. The recording button stays visible above navigation when you scroll through the map controls. Walk a few metres. The next accepted fix draws a solid red line back to the start. You can change tabs. Keep the app in the foreground. After you stop, choose **JSON** for time-stamped receiver samples or **GeoJSON** for geographic features. The [map guide](MAP_CONFIGURATION.md) explains the fields and limits.
+
+<p align="center">
+  <a href="docs/screens/route-test.png"><img src="docs/screens/route-test.png" alt="Simulated GPS walk with the red start point, outlined route and green hand pin after returning from Scan" width="300"></a>
+</p>
+
+*Android 15 emulator with three synthetic fixes near zero latitude and longitude. The water background is expected at this test location. The live counts belong to the virtual phone.*
 
 ### Checking a companion
 
@@ -111,30 +119,33 @@ If you flashed on a laptop, use **Check HUNTWARE** on the [web flasher](https://
 
 ### Using the field guide
 
-Go to **Hardware → Field guide** and tap **GPS**, **USB** or **Waterfall**. The initial answer comes from built-in rules. Try asking “What does the waterfall show?”
+**Hardware → Field guide** works offline. Try “What is an APK?”, “What is AI?”, “What is RSSI?” or “APK എന്താണ്?”. The built-in guide includes a few Malayalam answers for AI, APK, GPS, radar and signal strength. For more general questions, you can add an optional text model on 64-bit Android.
 
-1. For extra explanations, save a trusted compatible LiteRT-LM text model with the **.litertlm** extension on the phone. The file limit is 3 GiB and larger models can exceed available RAM. An example to try is **Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm** from the [LiteRT Community file list](https://huggingface.co/litert-community/Gemma3-1B-IT/tree/main). Check the model terms before downloading. Phone compatibility varies.
-2. Choose **AI model → Choose model** and select the file. Once copied, reopen **AI model**, enable **Use for this session**, then tap **Done**.
-3. Tap a topic or enter a question and press **Ask**. The first question tests model compatibility. Only the question and the guide answer go to the local model. Built-in answers remain available if loading fails. Use **Delete local model** to free storage.
+1. Tap **AI model → Download Qwen3** or [download the 347 MB Qwen3-0.6B file](https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm?download=true). Check the [model card](https://huggingface.co/litert-community/Qwen3-0.6B-int4). Leave room for a private copy and runtime cache.
+2. Return to **AI model → Choose model** and pick `qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm`. Keep the filename so the app checks the [published SHA-256](https://huggingface.co/litert-community/Qwen3-0.6B-int4/blob/main/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm). Allow time for a test reply. An access-denied page, a Git LFS pointer, a .task file and a partial download cannot be used as models.
+3. Once the test succeeds the app remembers the model and switch across tabs and restarts. Switch **Use on-device AI** off to use only built-in answers. **Delete local model** frees the app copy. **Clear** removes the current conversation. Up to 20 answers stay in memory during the session. The app sends each question and any built-in answer to the local engine independently.
+4. Use only trusted LiteRT-LM text files up to 3 GiB. Phone memory and model support vary. If a replacement fails validation the existing model stays available. The built-in guide works without a model. AI replies can be wrong and cannot start scans, operate hardware or determine a transmitter’s position.
 
 ### Reading the ESP32 waterfall
 
-After connecting a compatible passive HUNTWARE board, open **Hardware → Deauth waterfall**. Wait for its status. Choose **Start passive monitor** if stopped. Check that the highlighted 2.4 GHz channel matches the channel you expect. The board listens on one channel at a time. Use **Stop passive monitor** to stop it.
+After connecting a compatible passive HUNTWARE board, open **Hardware → Deauth waterfall**. Wait for its status. Choose **Start passive monitor** if stopped. Check the reported 2.4 GHz channel. The board listens on one channel at a time. Use **Stop passive monitor** to stop it.
 
 <p align="center">
-  <a href="docs/screens/waterfall-test.png"><img src="docs/screens/waterfall-test.png" alt="NHSpectrum 0.13 chart test with red deauth frames, amber disassociation frames and cyan signal peaks" width="340"></a>
+  <a href="docs/screens/waterfall-test.png"><img src="docs/screens/waterfall-test.png" alt="NHSpectrum 0.14 burst view with a rate plot and red and amber events on a blue background" width="340"></a>
 </p>
 
 *Android 15 emulator screenshot with labelled test data. The app draws only received management events during normal use.*
 
-The cyan plot shows peak received signal by channel. The newest row below it is the last second of USB arrivals. Red marks deauth, amber marks disassociation. The **D/s** bars show deauth counts per second. Tap a mark to see the count, channel and peak strength. The three-second badge highlights recent activity. The main totals and peak rate cover the last 60 rows. Blank channels have no reported events. Queue drops appear only when reported and nonzero. Simulations stay out of the plot. This event view cannot measure continuous RF power or establish that an attack occurred.
+**Burst view** plots the last minute of packet rates, with the newest point at the right and the newest waterfall row at the top. Cyan traces deauthentication and amber traces disassociation. The blue background contains only reported bursts. Wider bands represent more packets per second on a logarithmic scale. The red and amber centres distinguish the two frame types. Tap a row to read both counts.
+
+In **Channels**, the cyan plot shows peak received signal by channel. The newest row below it is the last second of USB arrivals. Red marks deauth, amber marks disassociation. The **D/s** bars show deauth counts per second. Tap a mark to see the count, channel and peak strength. The three-second badge highlights recent activity. The main totals and peak rate cover the last 60 rows. Blank channels have no reported events. Queue drops appear only when reported and nonzero. Simulations stay out of the plot. This event view cannot measure continuous RF power or establish that an attack occurred.
 
 ## Data and privacy
 
-- The map records your route only after you choose **Start wardriving**. A dot marks the receiver. Counts cover observations within five seconds of the accepted GPS fix. No per-device identifiers are written to new routes.
+- The map records your route only after you choose **Start wardriving**. A green hand pin marks the receiver. Counts cover observations within five seconds of the accepted GPS fix. No per-device identifiers are written to new routes.
 - One saved session is kept locally. Export before clearing. Older installations can have an existing identifier-bearing session. This version omits those identifiers from JSON and GeoJSON. Clearing the session deletes the local legacy copy.
 - Online maps request the viewed area from OpenStreetMap. The map automatically uses its private tile cache. Offline coverage is incomplete.
-- **Hardware → Field guide** works with built-in responses. For optional on-device explanations, import a trusted compatible text model in LiteRT-LM format and enable it for the session. No model or cloud API key ships in the APK. Generated text may be inaccurate. The guide cannot issue board commands.
+- **Hardware → Field guide** works with built-in responses. For optional on-device explanations, import a trusted compatible text model in LiteRT-LM format and wait for the on-device test. No model or cloud API key ships in the APK. Generated text may be inaccurate. The guide cannot issue board commands.
 - Technical exports, console output and crash reports can be sensitive. Review before sharing.
 
 ## Build and verify

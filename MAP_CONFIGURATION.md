@@ -4,14 +4,14 @@ The map uses osmdroid 6.1.20 and OpenStreetMap raster tiles. The map view is cre
 
 ## Nearby readings
 
-The blue dot marks your phone. The **Nearby** strip appears next to the live GPS readout when recent readings are available. Tap a symbol to see its radio source and any device hint. These groups have no transmitter coordinates. The totals below include neighboring cells. **Scan log** manages the counts separately from **Clear route**.
+The tip of the green hand pin marks the latest phone fix. The **Here** strip sits on the pin as you pan and zoom, and disappears when no live readings remain. Tap a symbol to see its radio source and any device hint. These groups have no transmitter coordinates. Tap **My accessory** on a paired BLE reading to see how its measured strength changes. The Map and Radar live cell counts show serving links. The scan log includes identified neighbors. **Scan log** manages the counts separately from **Clear route**.
 
 ## Position and route
 
 - Wait for a precise GPS fix no older than ten seconds and with reported accuracy of 25 metres or better. A stale fix loses its live marker. Accuracy is the device estimate.
 - Pan to pause camera following and tap the floating **Current location** crosshair above the controls to return to your phone and resume following. The button also requests access or opens system location settings when needed. The initial viewport is a regional overview until a fix is available.
-- The recorder rejects invalid coordinates, stationary wander and implausible jumps. It keeps up to 20,000 accepted fixes. The map renders up to 5,000 recent route vertices and up to 80 recent count markers.
-- A count marker represents a receiver sample. Its size follows the total recent readings. A missing marker can mean there was no fresh sample. The counts cannot establish a transmitter's location, presence throughout the interval or exact device density.
+- The recorder rejects invalid coordinates, stationary wander and implausible jumps. It keeps up to 20,000 accepted fixes. Start saves the first accepted fix immediately. The second accepted fix draws the first solid red segment. The map renders the saved path, with a white border, a red starting dot and up to 80 small count markers behind the line.
+- A count marker represents a receiver sample. A missing marker can mean there was no fresh sample. The counts cannot establish a transmitter's location, presence throughout the interval or exact device density.
 - **GeoJSON** writes geographic features after recording stops. A lone fix exports as a Point. A route needs at least two vertices. The saved route includes sensitive coordinates.
 
 ## Destination and survey
@@ -22,7 +22,7 @@ Leave foreground scanning enabled to include aggregate measurements. **Start war
 
 The `signals` object contains recent Wi-Fi, BLE and cell counts and available peak dBm values. Remote ID hints are a subset of BLE, so adding the hints to the total would double-count them. A null sample means the phone had no fresh readings within five seconds. A zero count can also reflect a disabled source. JSON and GeoJSON include the phone’s precise location. Neither export stores network names or individual radio addresses.
 
-Route vertices are appended between periodic redraws. The recorder saves checkpoints asynchronously and queues a final save on stop. An abrupt process exit can lose recent points. At the 20,000-fix limit, the oldest vertices roll off while the distance total covers the full recording.
+The map rebuilds from the saved vertices after skipped updates or a tab change. The recorder saves checkpoints asynchronously and queues a final save on stop. An abrupt process exit can lose recent points. At the 20,000-fix limit, the recorder retains every other vertex in the older half, the start and all recent vertices. Total distance still covers the full recording.
 
 ## Map access
 
