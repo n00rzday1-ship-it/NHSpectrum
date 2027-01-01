@@ -242,7 +242,7 @@ class Esp32Bridge(private val context: Context) {
                     val identifiedStatus = type == "status" && json.has("chip") && json.has("firmware")
                     if (type == "hello_ack" || identifiedStatus) {
                         val reported = json.companionIdentity()
-                        if (type == "hello_ack" || _profile.value != reported) management.reset()
+                        if (_profile.value != reported) management.reset()
                         hello.finish(if (reported == null) "Unsupported firmware profile" else "HUNTWARE ready")
                         _linkHint.value = hello.hint
                         _profile.value = reported
@@ -253,6 +253,7 @@ class Esp32Bridge(private val context: Context) {
                     if (!_isReady.value && type == "status" && !identifiedStatus &&
                         hello.onStatus(android.os.SystemClock.elapsedRealtime())) send("hello")
                     if (_isReady.value && json.optString("type") in setOf("hello_ack", "status")) {
+                        management.heartbeat(json.optLong("uptime_ms", -1))
                         lastHeartbeatMs = android.os.SystemClock.elapsedRealtime()
                     }
                     if (_isReady.value) {

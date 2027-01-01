@@ -232,7 +232,7 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Column(Modifier.weight(1f)) {
                     Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
                         fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (running) "Log total · Seen this session" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
+                    Text(if (running) "Log total · Now is live" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
                 }
                 ScanLogButton(vm)
                 ScanButton(vm, start)
@@ -297,7 +297,9 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 Text("${current+1} / $pages · ${filtered.size} readings", color = TextDim, fontSize = 12.sp)
                 TextButton(enabled = current+1 < pages, onClick = { page = current + 1; picked = null }) { Text("Next") }
             }
-            Text("Stronger signals sit nearer the center. Icons are hints. Angles separate readings.",
+            if (running && filtered.isEmpty()) Text("Waiting for fresh readings", color = Accent, fontSize = 13.sp)
+            Text("Live only  ·  Wi-Fi 12s  ·  BLE / RID 6s  ·  Cell 20s", color = TextPrimary, fontSize = 11.sp)
+            Text("Stronger signals sit nearer the center. Angles separate icons.",
                 fontSize = 12.sp, lineHeight = 16.sp, color = TextDim, modifier = Modifier.padding(vertical = 8.dp))
             if (config.wifi) {
                 val band = remember(snapshot.wifi) {
@@ -412,7 +414,7 @@ private fun trueHeading(vm: ScannerViewModel): Double? {
     return if (declination != null) magnetic?.plus(declination.toDouble()) else null
 }
 
-/** Live groups beside the receiver HUD, independent of map projection and direction. */
+/** Icons belong to one projected phone fix. They do not supply transmitter positions. */
 @Composable
 internal fun ReceiverIcons(vm: ScannerViewModel) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
@@ -420,16 +422,25 @@ internal fun ReceiverIcons(vm: ScannerViewModel) {
         snapshot.readings().groupingBy { it.group to it.icon }.eachCount().entries.sortedByDescending { it.value }
     }
     if (groups.isEmpty()) return
+    val config by vm.settings.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<String?>(null) }
+    val bonded = snapshot.ble.filter { it.paired }
+    val accessory = bonded.firstOrNull { it.id == selected }
+    if (accessory != null) {
+        AccessoryLocator(accessory, config.pairedAudio,
+            { vm.configure(config.copy(pairedAudio = !config.pairedAudio)) }) { selected = null }
+    }
+    LaunchedEffect(accessory?.id) { if (accessory == null) selected = null }
     Surface(shape = MaterialTheme.shapes.medium, color = Panel.copy(alpha = .96f)) {
-        Row(Modifier.widthIn(max = 290.dp).horizontalScroll(rememberScrollState()).padding(9.dp),
+        Row(Modifier.widthIn(max = 245.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Nearby", color = TextPrimary, fontSize = 12.sp)
+            Text("Here", color = TextPrimary, fontSize = 11.sp)
             groups.forEach { (key, count) ->
                 val (source, kind) = key
                 val hint = kind.hintLabel()
                 var explain by remember(source,kind) { mutableStateOf(false) }
                 Box {
-                    Row(Modifier.clickable { explain = true }.padding(vertical = 3.dp),
+                    Row(Modifier.clickable { explain = true }.heightIn(min = 34.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioGlyph(kind, colors[source], Modifier.size(18.dp))
                         Text(" $count", color = colors[source], fontSize = 12.sp)
@@ -437,6 +448,12 @@ internal fun ReceiverIcons(vm: ScannerViewModel) {
                     DropdownMenu(expanded = explain, onDismissRequest = { explain = false }) {
                         Text(labels[source] + if (hint == "Unknown" || source > 1) "" else " · $hint hint",
                             modifier = Modifier.padding(horizontal = 14.dp))
+                        Text("At your phone · position unknown", color = TextDim, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp))
+                        if (source == 1) bonded.filter { iconHint(it.name,bleIcon(it.serviceUuids)) == kind }.forEach { device ->
+                            DropdownMenuItem(text = { Text("My accessory · " + device.name.ifBlank { "Paired BLE" }) },
+                                onClick = { explain = false; selected = device.id })
+                        }
                     }
                 }
             }

@@ -25,6 +25,12 @@ internal data class EventWindow(
             if (age in counts.indices) counts[age] += bin.deauth
         }
     }
+    val disassocByAge = IntArray(EventWaterfall.SECONDS).also { counts ->
+        bins.forEach { bin ->
+            val age = (second - bin.second).toInt()
+            if (age in counts.indices) counts[age] += bin.disassoc
+        }
+    }
     val peakRate = deauthByAge.maxOrNull() ?: 0
     val channelPeaks = bins.groupBy { it.channel }.mapValues { (_, v) -> v.maxOf { it.peakDbm } }
 }
@@ -34,6 +40,7 @@ internal class EventWaterfall {
     companion object { const val SECONDS = 60; const val CHANNELS = 14 }
     private val ring = arrayOfNulls<EventBin>(SECONDS * CHANNELS)
     private var lastSequence = -1L
+    private var lastUptime = -1L
     private var lastStatus = -1L
     private var monitoring: Boolean? = null
     private var channel: Int? = null
@@ -45,10 +52,19 @@ internal class EventWaterfall {
     @Synchronized fun reset() {
         ring.fill(null)
         lastSequence = -1L
+        lastUptime = -1L
         lastStatus = -1L
         monitoring = null
         channel = null
         dropped = null
+    }
+
+    // Only ordered identity/status messages carry the current boot clock.
+    // Radio events may have sat in the board queue and can have earlier times.
+    @Synchronized fun heartbeat(uptime: Long) {
+        if (uptime !in 0L..0xffffffffL) return
+        if (lastUptime >= 0 && uptime < lastUptime && lastUptime - uptime < 0x80000000L) reset()
+        lastUptime = uptime
     }
 
     // For v1 boards status supplies state only. Never mix cumulative counters

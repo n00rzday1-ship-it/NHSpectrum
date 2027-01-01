@@ -256,4 +256,38 @@ class FieldSmokeTest {
             assertEquals(0, JSONObject(recorder.exportGeoJson()).getJSONArray("features").length())
         } finally { recorder.close() }
     }
+
+    @Test fun guideSurvivesTabChangeAndRecreation() {
+        overview()
+        tab("HARDWARE")
+        ui.onNodeWithText("Field guide").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("what is apk")
+        ui.onNodeWithText("Ask").performClick()
+        ui.onNodeWithText("APK stands for",substring=true).assertExists()
+        tab("SCAN")
+        tab("HARDWARE")
+        ui.onNodeWithText("Field guide").performScrollTo().performClick()
+        ui.onNodeWithText("APK stands for",substring=true).assertExists()
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(15000L) { ui.onAllNodesWithText("APK stands for",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Clear").performClick()
+        ui.onNodeWithText("APK stands for",substring=true).assertDoesNotExist()
+    }
+
+    @Test fun slowWalkingRetainsStartAndIgnoresStationaryJitter() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val route = WardriveRecorder(context,"test_walk")
+        try {
+            route.start()
+            for (i in 0..20) route.updateFix(0.0,i*0.00001,3f,1000L+i*1000L,1.1f,.3f)
+            route.updateFix(0.0,0.000201,3f,22000L,0f,.3f)
+            route.updateFix(0.0,0.5,3f,23000L,0f,.3f)
+            route.stop()
+            val data = route.state.value
+            assertEquals(0.0,data.fixes.first().longitude,0.0)
+            assertEquals(.0002,data.fixes.last().longitude,.000001)
+            assertTrue(data.distanceMeters in 21.0..23.0)
+            assertTrue(route.clearSession())
+        } finally { route.close() }
+    }
 }

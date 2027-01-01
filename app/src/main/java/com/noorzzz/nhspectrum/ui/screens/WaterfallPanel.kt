@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -146,6 +147,15 @@ internal fun WaterfallChart(data: EventWindow) {
             color = if (hot) Color.White else TextDim, fontWeight = FontWeight.SemiBold)
         Text("Peak ${data.peakRate}/s", fontSize = 12.sp, color = if (data.deauth > 0) Deauth else TextDim)
     }
+    var byChannel by rememberSaveable { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!byChannel, { byChannel = false }, { Text("Burst view") })
+        FilterChip(byChannel, { byChannel = true }, { Text("Channels") })
+    }
+    if (!byChannel) {
+        BurstChart(data)
+        return
+    }
     Text("Channel peaks  ·  1 s per row  ·  newest first", fontSize = 11.sp, color = TextDim)
     Column {
         ChannelPeaks(data)
@@ -234,4 +244,118 @@ internal fun WaterfallChart(data: EventWindow) {
     } else Text(if (data.monitoring == false) "Start to see events." else "No events in the last minute.",
         color = TextDim, fontSize = 12.sp)
     Text("Red · deauth    Amber · disassoc    D/s · deauth per second", color = TextDim, fontSize = 11.sp)
+}
+
+// A mirrored activity meter, not a frequency axis. A row is drawn only for
+// received events. Width follows log count, while the top trace is linear.
+@Composable
+private fun BurstChart(data: EventWindow) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    } }
+    val scale = maxOf(1, data.peakRate, data.disassocByAge.maxOrNull() ?: 0)
+    var selected by remember { mutableStateOf<Long?>(null) }
+    val current by rememberUpdatedState(data)
+    Canvas(Modifier.fillMaxWidth().height(322.dp).background(ChartInk)
+        .semantics { contentDescription = "Packet rate waterfall, ${data.deauth} deauth and ${data.disassoc} disassociation frames" }
+        .pointerInput(Unit) {
+            detectTapGestures { pos ->
+                val top = 93.dp.toPx()
+                val age = ((pos.y-top) * EventWaterfall.SECONDS / (size.height-top)).toInt()
+                selected = if (pos.y >= top && age in 0 until EventWaterfall.SECONDS) current.second-age else null
+            }
+        }) {
+        val d = 1.dp.toPx()
+        val x0 = 31*d
+        val x1 = size.width - 31*d
+        val middle = size.width / 2
+        val top = 93*d
+        val base = 69*d
+        val width = x1-x0
+        if (width <= 0f) return@Canvas
+        val row = (size.height-top)/EventWaterfall.SECONDS
+        paint.textSize = 9.5f*d
+        paint.color = Color(0xFFA6C6E4).toArgb()
+        fun label(value: String,x: Float,y: Float) = drawContext.canvas.nativeCanvas.drawText(value,x,y,paint)
+        for (i in 0..6) {
+            val x = x0+i*width/6f
+            drawLine(Grid, Offset(x,10*d),Offset(x,base))
+            if (i%2 == 0) label(if (i==6) "now" else "${60-i*10}s",x,base+13*d)
+        }
+        for (i in 0..3) {
+            val y = 10*d + i*(base-10*d)/3
+            drawLine(Grid,Offset(x0,y),Offset(x1,y))
+        }
+        label(scale.toString(), x0/2,14*d)
+        label("0", x0/2,base)
+        label("pkt/s", x1+15*d,14*d)
+        fun trace(series: IntArray, color: Color) {
+            if (series.none { it > 0 }) return
+            val line = Path()
+            for (a in series.indices.reversed()) {
+                val x = x1-a*width/series.lastIndex
+                val y = base-series[a]*(base-10*d)/scale
+                if (a == series.lastIndex) line.moveTo(x,y) else line.lineTo(x,y)
+            }
+            drawPath(line,color,style=androidx.compose.ui.graphics.drawscope.Stroke(1.25f*d))
+            line.lineTo(x1,base)
+            line.lineTo(x0,base)
+            line.close()
+            drawPath(line, Brush.verticalGradient(listOf(color.copy(alpha=.48f),color.copy(alpha=.03f)),0f,base))
+        }
+        trace(data.disassocByAge,Disassoc)
+        trace(data.deauthByAge,Trace)
+        drawRect(Brush.horizontalGradient(listOf(Color(0xFF031C55),Color(0xFF044994),Color(0xFF031C55)),x0,x1),
+            Offset(x0,top),Size(width,size.height-top))
+        for (i in 0..8) {
+            val x = x0+width*i/8
+            drawLine(Color.White.copy(alpha=if(i==4) .28f else .08f), Offset(x,top),Offset(x,size.height))
+        }
+        for (i in 0..5) {
+            val y = top+row*10*i
+            label(if(i==0) "now" else "${10*i}s",x0/2,y+9*d)
+            drawLine(Color.White.copy(alpha=.12f),Offset(x0,y),Offset(x1,y))
+        }
+        fun mark(count: Int, y: Float, h: Float, isDeauth: Boolean) {
+            if (count == 0) return
+            val level = (ln(1f + count) / ln(1f + maxOf(scale, 16))).coerceIn(0f,1f)
+            val half = width*(.036f + .45f*level)
+            val color = if (isDeauth) Color(0xFFFF1305) else Color(0xFFFFAB15)
+            val edge = Color(0xFF00CFFF)
+            val warm = if (isDeauth) Color(0xFFFFA800) else Color(0xFFFFEC77)
+            val center = if (isDeauth) lerp(Color(0xFFFF4732),Color(0xFFA60016),level) else color
+            val band = Brush.horizontalGradient(
+                0f to edge.copy(alpha=.25f), .09f to edge, .19f to Color(0xFF86FFBE),
+                .28f to Color(0xFFFFEF47), .33f to warm, .40f to color, .50f to center,
+                .60f to color, .67f to warm, .72f to Color(0xFFFFEF47), .81f to Color(0xFF86FFBE),
+                .91f to edge, 1f to edge.copy(alpha=.25f), startX=middle-half,endX=middle+half)
+            drawRect(band,Offset(middle-half,y),Size(half*2,h))
+        }
+        for (age in data.deauthByAge.indices) {
+            val a = data.deauthByAge[age]
+            val b = data.disassocByAge[age]
+            val y = top + age*row
+            val h = if (a > 0 && b > 0) row*.62f else row
+            mark(a,y,h,true)
+            mark(b,if(a>0) y+h else y,if(a>0) row-h else row,false)
+            if (data.second-age == selected) {
+                drawRect(Color.White,Offset(x0,y),Size(width,row),
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(d))
+            }
+            if (a+b > 0) {
+                val tint = if (a>0) Deauth else Disassoc
+                drawRect(tint,Offset(x1+3*d,y),Size((24*d*maxOf(a,b)/scale).coerceAtLeast(2*d),row*.92f))
+            }
+        }
+    }
+    val age = selected?.let { (data.second-it).toInt() }?.takeIf { it in data.deauthByAge.indices }
+    val latest = data.bins.maxByOrNull { it.second }
+    Text(when {
+        age != null -> "${age}s ago  ·  ${data.deauthByAge[age]} deauth  /  ${data.disassocByAge[age]} disassoc"
+        latest != null -> "CH ${latest.channel}  ·  ${latest.peakDbm} dBm  ·  ${data.second-latest.second}s ago"
+        data.monitoring == false -> "Start to see events."
+        else -> "No events in the last minute."
+    }, color = TextPrimary, fontSize = 12.sp)
+    Text("Red deauth  ·  Amber disassoc  ·  Wider = more packets/s",color=TextDim,fontSize=11.sp)
 }

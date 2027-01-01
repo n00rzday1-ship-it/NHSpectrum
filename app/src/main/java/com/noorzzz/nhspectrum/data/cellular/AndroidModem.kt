@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.telephony.*
 import com.noorzzz.nhspectrum.data.models.CellSignal
+import com.noorzzz.nhspectrum.data.models.LiveWindow
 import com.noorzzz.nhspectrum.data.models.MeasurementTime
 import kotlinx.coroutines.*
 import kotlin.coroutines.resume
@@ -66,7 +67,7 @@ internal class AndroidModem(private val context: Context) {
             runCatching { base.allCellInfo.orEmpty().mapNotNull { convert(it,null) } }.getOrDefault(emptyList())
         }
         val cached = deviceCells() + withContext(Dispatchers.IO) { radios.flatMap { signalReadings(it) } }
-        publish(ModemPolicy.merge(cached,System.currentTimeMillis()), "$label · requesting update")
+        // Keep the last live result during the request. Never briefly restore an older cache.
         val replies = coroutineScope {
             radios.map { radio -> async(Dispatchers.IO) { query(radio) } }.awaitAll()
         }
@@ -74,7 +75,9 @@ internal class AndroidModem(private val context: Context) {
         // When there is no usable default subscription, a callback may be empty
         // even if the system list was updated while we were waiting for it.
         val supplemental = if (updated.isEmpty()) deviceCells() else emptyList()
-        val results = ModemPolicy.merge(cached + supplemental + updated, System.currentTimeMillis())
+        val results = ModemPolicy.merge(
+            if (updated.isNotEmpty()) updated + cached.filter { it.signalOnly }
+            else supplemental + cached.filter { it.signalOnly }, System.currentTimeMillis())
         val status = when {
             updated.isNotEmpty() -> "Modem updated"
             results.any { !it.signalOnly } -> "Recent modem cache"
@@ -113,7 +116,7 @@ internal class AndroidModem(private val context: Context) {
     } ?: Reply(emptyList(),"Modem timeout")
 
     private fun epoch(elapsed: Long) = MeasurementTime.epoch(elapsed, SystemClock.elapsedRealtime(),
-        System.currentTimeMillis(), 120_000L)
+        System.currentTimeMillis(), LiveWindow.CELL)
 
     private fun convert(info: CellInfo, radio: Radio?): CellSignal? = runCatching {
         @Suppress("DEPRECATION")

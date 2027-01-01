@@ -144,8 +144,13 @@ class WardriveRecorder(context: Context, storeName: String = "nhspectrum_wardriv
             rawDistance, previous.accuracyMeters, accuracy, speed, speedAccuracy
         )
         if (movedEnough) {
+            // At capacity thin the older half, preserving the start, recent steps
+            // and total distance. Rebuild the map line when the list shrinks.
+            val path = _state.value.fixes
+            val retained = if (path.size < MAX_FIXES) path else
+                path.filterIndexed { index, _ -> index >= MAX_FIXES / 2 || index % 2 == 0 }
             publish(_state.value.copy(
-                fixes = (_state.value.fixes + fix).takeLast(MAX_FIXES),
+                fixes = retained + fix,
                 distanceMeters = _state.value.distanceMeters + rawDistance
             ))
         }

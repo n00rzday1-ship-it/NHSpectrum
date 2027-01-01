@@ -38,6 +38,18 @@ import androidx.compose.ui.platform.testTag
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.noorzzz.nhspectrum.data.models.MeasurementTime
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -76,9 +88,11 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     val scope = rememberCoroutineScope()
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
-    var routeLine by remember { mutableStateOf<Polyline?>(null) }
+    var routeLines by remember { mutableStateOf(emptyList<Polyline>()) }
+    val phonePixel = remember { mutableStateOf<IntOffset?>(null) }
+    var firstRendered by remember { mutableLongStateOf(0) }
     var lastRenderedRouteTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
-    var userMarker by remember { mutableStateOf<Marker?>(null) }
+    var startMarker by remember { mutableStateOf<Marker?>(null) }
     val observationMarkers = remember { mutableMapOf<Long, Marker>() }
     val destination by viewModel.destination.collectAsState()
     val guidance by viewModel.guidance.collectAsState()
@@ -122,21 +136,42 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     }
 
-    // Append only new vertices. Rebuild after a reset, a gap, or at a chunk
-    // boundary to bound drawing cost without losing the full export history.
+    // An outlined line stays visible over dark and light tiles. Keep the first
+    // vertex, including when an update was skipped while a different tab was open.
     fun syncRouteOverlay(map: MapView, fixes: List<WardriveFix>) {
-        val line = routeLine ?: return
+        if (routeLines.isEmpty()) return
+        val first = fixes.firstOrNull()
+        val stamp = first?.timestamp ?: 0L
         val last = fixes.lastOrNull()?.timestamp ?: Long.MIN_VALUE
-        if (last == lastRenderedRouteTimestamp && renderedCount > 0) return
-        if (renderedCount in 1..4999 && fixes.getOrNull(fixes.lastIndex - 1)?.timestamp == lastRenderedRouteTimestamp) {
-            val fix = fixes.last()
-            line.addPoint(GeoPoint(fix.latitude, fix.longitude))
-            renderedCount++
+        if (last == lastRenderedRouteTimestamp && renderedCount == fixes.size && stamp == firstRendered) return
+        if (renderedCount > 1 && stamp == firstRendered && fixes.size == renderedCount + 1 &&
+            fixes[renderedCount-1].timestamp == lastRenderedRouteTimestamp) {
+            val point = fixes.last().let { GeoPoint(it.latitude,it.longitude) }
+            routeLines.forEach { it.addPoint(point) }
         } else {
-            val tail = fixes.takeLast(if (renderedCount >= 5000) 4500 else 5000)
-            line.setPoints(tail.map { GeoPoint(it.latitude, it.longitude) })
-            renderedCount = tail.size
+            val path = fixes.map { GeoPoint(it.latitude,it.longitude) }
+            routeLines.forEach { it.setPoints(path) }
         }
+        if (stamp != firstRendered) {
+            startMarker?.let { map.overlays.remove(it) }
+            startMarker = first?.let { fix ->
+                Marker(map).apply {
+                    title = "Route start"
+                    position = GeoPoint(fix.latitude, fix.longitude)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    val d = context.resources.displayMetrics.density
+                    icon = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setSize((15*d).toInt(),(15*d).toInt())
+                        setColor(AndroidColor.rgb(228,12,48))
+                        setStroke((3*d).toInt(), AndroidColor.WHITE)
+                    }
+                    map.overlays.add(this)
+                }
+            }
+        }
+        firstRendered = stamp
+        renderedCount = fixes.size
         lastRenderedRouteTimestamp = last
         map.postInvalidateOnAnimation()
     }
@@ -155,7 +190,10 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 longitude = fix.longitude
                 accuracy = fix.accuracy
                 lastFixElapsedNanos = fix.elapsedRealtimeNanos
-                lastFixTimestampMillis = fix.time
+                // Align elapsed GPS time with scan measurements even if satellite
+                // time and the phone's wall clock disagree.
+                lastFixTimestampMillis = MeasurementTime.epoch(fix.elapsedRealtimeNanos / 1_000_000L,
+                    SystemClock.elapsedRealtime(), System.currentTimeMillis(), 10_000L) ?: return
                 fixAgeSeconds = 0
                 hasFix = true
                 val speedMps = if (fix.hasSpeed() && fix.speed.isFinite()) fix.speed else null
@@ -167,7 +205,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 // One GPS stream drives both the live marker and the wardriving recorder.
                 // This avoids duplicate provider subscriptions and timestamp drift.
                 viewModel.updateWardriveLocation(
-                    fix.latitude, fix.longitude, fix.accuracy, fix.time, speedMps, speedAccuracyMps
+                    fix.latitude, fix.longitude, fix.accuracy, lastFixTimestampMillis, speedMps, speedAccuracyMps
                 )
                 gpsStatus = when {
                     accuracy > 100f -> "GPS VERY WEAK · ±${accuracy.toInt()} m"
@@ -193,20 +231,24 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
     DisposableEffect(context, locationManager, locationListener, permissionRefresh, fine) {
         var registered = false
         try {
-            if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (fine) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, context.mainLooper
                 )
                 registered = true
-                gpsStatus = "WAITING FOR FRESH GPS FIX"
-                val last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                if (last != null) locationListener.onLocationChanged(last)
-            } else if (fine) {
-                gpsStatus = "GPS DISABLED · ENABLE DEVICE LOCATION"
+                if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    gpsStatus = "WAITING FOR FRESH GPS FIX"
+                    locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(locationListener::onLocationChanged)
+                } else {
+                    hasFix = false
+                    gpsStatus = "GPS DISABLED · ENABLE DEVICE LOCATION"
+                }
             } else {
+                hasFix = false
                 gpsStatus = "PRECISE LOCATION PERMISSION REQUIRED"
             }
         } catch (error: Exception) {
+            hasFix = false
             gpsStatus = "GPS UNAVAILABLE · ${error.javaClass.simpleName}"
             Log.e(MAP_TAG, "GPS provider subscription failed", error)
         }
@@ -316,24 +358,9 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         val map = mapView ?: return@LaunchedEffect
         if (hasFix) {
             val point = GeoPoint(latitude, longitude)
-            val marker = userMarker ?: Marker(map).apply {
-                val density = context.resources.displayMetrics.density
-                icon = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setSize((20*density).toInt(), (20*density).toInt())
-                    setColor(AndroidColor.rgb(12, 114, 245))
-                    setStroke((3*density).toInt(), AndroidColor.WHITE)
-                }
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                title = "NHSpectrum · Live GPS location"
-            }.also {
-                map.overlays.add(it)
-                userMarker = it
-            }
-            marker.position = point
-            marker.snippet = "Live GPS · accuracy ±${accuracy.toInt()} m"
+            (map as? DestinationMap)?.phone = point
             if (!cameraCentered && followLocation) {
-                map.controller.setZoom(17.0)
+                map.controller.setZoom(18.5)
                 map.controller.setCenter(point)
                 cameraCentered = true
             } else if (followLocation && visible) {
@@ -342,22 +369,24 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 map.controller.setCenter(point)
             }
         } else {
-            userMarker?.let { map.overlays.remove(it) }
-            userMarker = null
+            (map as? DestinationMap)?.phone = null
+            phonePixel.value = null
         }
         map.invalidate()
     }
 
-    LaunchedEffect(mapView, wardrive.fixes, visible) {
+    LaunchedEffect(mapView, wardrive.fixes, visible, routeLines) {
         if (!visible) return@LaunchedEffect
         val map = mapView ?: return@LaunchedEffect
         syncRouteOverlay(map, wardrive.fixes)
     }
 
-    LaunchedEffect(mapView, wardrive.fixes, visible) {
+    LaunchedEffect(mapView, wardrive.fixes, visible, routeLines) {
         val map = mapView ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
-        val window = wardrive.fixes.takeLast(80)
+        // Keep sample markers small and behind the line so dense records
+        // never obscure the red trace or its starting point.
+        val window = wardrive.fixes.takeLast(80).filter { it.timestamp != firstRendered }
         val retained = window.mapTo(mutableSetOf()) { it.timestamp }
         (observationMarkers.keys - retained).forEach { stamp ->
             observationMarkers.remove(stamp)?.let { map.overlays.remove(it) }
@@ -369,8 +398,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 position = GeoPoint(fix.latitude, fix.longitude)
                 title = "Receiver sample · GPS ±${fix.accuracyMeters.toInt()} m"
                 snippet = "Wi-Fi ${counts.wifi} · BLE ${counts.ble} · cell ${counts.cell} (within 5 s)"
-                val radius = (5 + kotlin.math.sqrt((counts.wifi + counts.ble + counts.cell).toDouble()).toInt()).coerceIn(5,15)
-                val pixels = (radius * 2 * context.resources.displayMetrics.density).toInt()
+                val pixels = (9 * context.resources.displayMetrics.density).toInt()
                 icon = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
                     setSize(pixels, pixels)
@@ -380,7 +408,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             observationMarkers[fix.timestamp] = marker
-            map.overlays.add(marker)
+            map.overlays.add(0,marker)
         }
         map.invalidate()
     }
@@ -399,7 +427,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     configuration.osmdroidBasePath = root
                     configuration.osmdroidTileCache = java.io.File(root, "tiles").apply { mkdirs() }
 
-                    val map = DestinationMap(ctx, pauseFollow = { followLocation = false },
+                    val map = DestinationMap(ctx, project = { phonePixel.value = it }, pauseFollow = { followLocation = false },
                         place = { point ->
                             followLocation = false
                             viewModel.pin(point)
@@ -417,18 +445,19 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         controller.setCenter(GeoPoint(20.5937, 78.9629))
                         cameraCentered = false
                         followLocation = true
-                        userMarker = null
-
-                        val line = Polyline().apply {
-                            outlinePaint.color = AndroidColor.parseColor("#FFFF3158")
-                            outlinePaint.strokeWidth = 9f
+                        startMarker = null
+                        renderedCount = 0
+                        firstRendered = 0L
+                        lastRenderedRouteTimestamp = Long.MIN_VALUE
+                        fun trace(tint: Int, widthDp: Float) = Polyline().apply {
+                            outlinePaint.color = tint
+                            outlinePaint.strokeWidth = widthDp * ctx.resources.displayMetrics.density
                             outlinePaint.strokeCap = Paint.Cap.ROUND
                             outlinePaint.strokeJoin = Paint.Join.ROUND
                             outlinePaint.isAntiAlias = true
                         }
-                        overlays.add(line)
-                        routeLine = line
-
+                        routeLines = listOf(trace(AndroidColor.WHITE, 7f), trace(AndroidColor.rgb(230,12,45),4f))
+                        overlays.addAll(routeLines)
                     }
                     mapView = map
                     map
@@ -454,6 +483,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
             }
         )
         if (visible) {
+            if (hasFix) PhoneOverlay(phonePixel, viewModel, running)
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MapHud(gpsStatus, hasFix && accuracy <= 25f)
                 destination?.let { pin ->
@@ -462,7 +492,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 if (hasFix) {
                     MapHud("%.5f, %.5f · %ds".format(latitude, longitude, fixAgeSeconds))
                     MapHud("${speed ?: "Speed —"} · ${if (followLocation) "Following" else "Follow paused"}")
-                    if (running) ReceiverIcons(viewModel)
+
                 }
                 else if (gpsStatus.contains("PERMISSION")) {
                     Button(onClick = { requestGps.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -489,7 +519,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                                 Toast.makeText(context, "Waiting for a fresh GPS fix", Toast.LENGTH_SHORT).show()
                             }
                             else -> {
-                                mapView?.controller?.setZoom(17.0)
+                                mapView?.controller?.setZoom(18.5)
                                 mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
                             }
                         }
@@ -500,6 +530,11 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                 ).heightIn(max = 245.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("${"%.2f".format(wardrive.distanceMeters / 1000.0)} km   ·   ${wardrive.fixes.size} fixes   ·   ${formatElapsed(elapsedRecordingSeconds)}",
                         color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (wardrive.isRecording) Text(when {
+                        !hasFix || accuracy > 25f -> "Recording paused until GPS improves"
+                        wardrive.fixes.size < 2 -> "Start saved · walk a few metres to draw the line"
+                        else -> "Recording · red line follows your GPS fixes"
+                    }, color = if (hasFix && accuracy <= 25f) Accent else WarningColor, fontSize = 12.sp)
                     if (storageError) Text("Unable to save route. Export before leaving.", color = WarningColor)
                     if (wardrive.hasLegacyData) Text("Legacy identifiers remain in local storage until cleared. Export includes only route data.", color = WarningColor, fontSize = 12.sp)
                     Text(if (destination == null) "Hold map to pin a destination · © OpenStreetMap contributors"
@@ -508,7 +543,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                     MapSignalTotals(viewModel)
                     val sample = wardrive.fixes.lastOrNull()?.counts
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · cells incl. neighbors" else if (sample == null) "Waiting for a fresh route sample"
+                        Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · serving cells live" else if (sample == null) "Waiting for a fresh route sample"
                             else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble} · Cell ${sample.cell} · ID ${sample.remoteIdHints ?: "—"}",
                             fontSize = 12.sp, color = TextDim, modifier = Modifier.weight(1f))
                         ScanLogButton(viewModel)
@@ -579,9 +614,18 @@ private fun MapHud(text: String, highlight: Boolean = false) {
 // A held pixel uses the map projection at touch-down even if GPS updates arrive.
 private class DestinationMap(
     context: Context,
+    val project: (IntOffset?) -> Unit,
     val pauseFollow: () -> Unit,
     val place: (Waypoint) -> Unit
 ) : MapView(context) {
+    var phone: GeoPoint? = null
+    private val pixel = android.graphics.Point()
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        val anchor = phone?.let { projection.toPixels(it, pixel) }
+        project(anchor?.takeIf { it.x in 0..width && it.y in 0..height }?.let { IntOffset(it.x,it.y) })
+    }
+
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val holdMs = ViewConfiguration.getLongPressTimeout().toLong()
     private var startX = 0f
@@ -651,7 +695,7 @@ private fun MapSignalTotals(vm: ScannerViewModel) {
     val live by vm.snapshot.collectAsState()
     val seen by vm.seen.collectAsState()
     val logged by vm.logged.collectAsState()
-    val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { !it.signalOnly }, live.drones.size)
+    val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { it.registered && !it.signalOnly }, live.drones.size)
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         val names = listOf("Wi-Fi", "BLE", "Cell", "RID hints")
         val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
@@ -660,6 +704,56 @@ private fun MapSignalTotals(vm: ScannerViewModel) {
                 Text("$name ${logged[index]}", color = colors[index], fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
                 Text("Now ${counts[index]} · Seen ${seen[index]}", color = TextDim, fontSize = 10.sp, lineHeight = 14.sp)
+            }
+        }
+    }
+}
+
+/** The tip is the phone fix. The attached icons move with that fix at every zoom. */
+@Composable
+internal fun PhoneOverlay(anchor: State<IntOffset?>, vm: ScannerViewModel, running: Boolean) {
+    if (anchor.value == null) return
+    var measuredSize by remember { mutableStateOf(IntSize.Zero) }
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Column(Modifier.onSizeChanged { measuredSize = it }.offset {
+            val tip = anchor.value ?: IntOffset(-10000,-10000)
+            IntOffset(tip.x - measuredSize.width/2, tip.y - measuredSize.height)
+        }, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (running) ReceiverIcons(vm)
+            Canvas(Modifier.size(38.dp,50.dp).semantics { contentDescription = "Phone GPS fix" }) {
+                val pin = Path().apply {
+                    moveTo(19f,49f)
+                    cubicTo(14f,36f,2f,31f,2f,18f)
+                    cubicTo(2f,-4f,36f,-4f,36f,18f)
+                    cubicTo(36f,31f,24f,36f,19f,49f)
+                    close()
+                }
+                val hand = Path().apply {
+                    moveTo(16f,21f)
+                    lineTo(11f,20f)
+                    lineTo(10f,17f)
+                    lineTo(12f,9f)
+                    quadraticTo(12f,7f,14f,7f)
+                    lineTo(22f,7f)
+                    quadraticTo(24f,7f,25f,10f)
+                    lineTo(28f,17f)
+                    quadraticTo(28f,20f,25f,19f)
+                    lineTo(22f,17f)
+                    lineTo(22f,28f)
+                    quadraticTo(20f,32f,18f,28f)
+                    lineTo(18f,19f)
+                    lineTo(16f,21f)
+                    close()
+                }
+                withTransform({ scale(size.width/38f,size.height/50f,Offset.Zero) }) {
+                    drawPath(pin,Color(0xFF40DB61))
+                    drawPath(pin,Color(0xFF052D21),style=Stroke(2f))
+                    drawPath(hand,Color.White)
+                    drawPath(hand,Color(0xFF132A2A),style=Stroke(1.35f))
+                    listOf(13.5f,16f).forEach { x ->
+                        drawLine(Color(0xFF132A2A),Offset(x,16f), Offset(x,20f),1f)
+                    }
+                }
             }
         }
     }

@@ -51,7 +51,11 @@ class ScannerRepository(private val context: Context) {
     private val _snapshot = MutableStateFlow(ScanSnapshot())
     val snapshot: StateFlow<ScanSnapshot> = _snapshot.asStateFlow()
 
-    private val wifiCache = ConcurrentHashMap<String, WifiSignal>()
+    private var openedAt = 0L
+    fun begin() {
+        openedAt = SystemClock.elapsedRealtime()
+        lastWifiUs = maxOf(lastWifiUs, openedAt * 1000L)
+    }
     private val bleCache = ConcurrentHashMap<String, BleSignal>()
     private val ridUuid = ParcelUuid.fromString("0000fffa-0000-1000-8000-00805f9b34fb")
 
@@ -133,8 +137,10 @@ class ScannerRepository(private val context: Context) {
         override fun onScanResult(callbackType: Int, result: BleScanResult) {
             try {
                 if (activeBle !== this || !bleScanning || RadioMetadata.validSignalDbm(result.rssi) == null) return
-                val now = MeasurementTime.epoch(result.timestampNanos / 1_000_000L,
-                    SystemClock.elapsedRealtime(), System.currentTimeMillis(), 120_000) ?: return
+                val measuredAt = result.timestampNanos / 1_000_000L
+                if (measuredAt < openedAt) return
+                val now = MeasurementTime.epoch(measuredAt,
+                    SystemClock.elapsedRealtime(), System.currentTimeMillis(), LiveWindow.BLE) ?: return
                 val record = result.scanRecord
                 val exposedAddress = try { result.device.address } catch (_: SecurityException) { null }
                 val address = exposedAddress ?: "BLE-ANON-${System.identityHashCode(result.device).toString(16)}"
@@ -213,7 +219,7 @@ class ScannerRepository(private val context: Context) {
                 context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false ->
                     "Turn on phone location for Wi-Fi scans"
                 wifiManager.startScan() -> "Requested · awaiting Android results"
-                else -> "Throttled or rejected · showing recent results only"
+                else -> "Scan delayed by Android"
             }
         } catch (_: SecurityException) {
             _wifiStatus.value = "Android denied Wi-Fi access"
@@ -228,7 +234,10 @@ class ScannerRepository(private val context: Context) {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (!wifiReceiverRegistered || intent?.action != WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) return
             if (intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)) readWifiScanResults()
-            else _wifiStatus.value = "No update · cached broadcast ignored"
+            else {
+                _snapshot.value = _snapshot.value.copy(wifi = emptyList())
+                _wifiStatus.value = "No update · waiting for a new scan"
+            }
         }
     }
 
@@ -275,7 +284,7 @@ class ScannerRepository(private val context: Context) {
             results.forEach { r ->
                 val bssid = r.BSSID ?: return@forEach
                 if (r.timestamp <= lastWifiUs || RadioMetadata.validSignalDbm(r.level) == null) return@forEach
-                val measured = MeasurementTime.epoch(r.timestamp / 1000L, elapsed, now, 120_000L) ?: return@forEach
+                val measured = MeasurementTime.epoch(r.timestamp / 1000L, elapsed, now, LiveWindow.WIFI) ?: return@forEach
                 val info = WifiBandClassifier.classify(r.frequency)
                 val security = r.capabilities.orEmpty()
                 val signal = WifiSignal(
@@ -308,16 +317,18 @@ class ScannerRepository(private val context: Context) {
                         else -> null
                     }
                 )
-                if (measured >= (wifiCache[bssid]?.lastSeen ?: 0L)) {
-                    wifiCache[bssid] = signal
-                    totals.record(Source.WIFI, bssid)
-                }
                 batch += signal
             }
-            val latest = results.maxOfOrNull { if (it.timestamp / 1000L <= elapsed) it.timestamp else 0L } ?: 0L
-            lastWifiUs = maxOf(lastWifiUs, latest)
-            _history.value = ChannelHistory.append(_history.value, batch)
-            _wifiStatus.value = if (batch.isEmpty()) "No new valid readings" else "${batch.size} new readings"
+            // Only a successful scan replaces the visible batch. Android can include
+            // unchanged results from earlier sweeps, which the watermark excludes.
+            val fresh = LiveWindow.wifiBatch(batch, now)
+            lastWifiUs = maxOf(lastWifiUs, results.maxOfOrNull {
+                if (it.timestamp / 1000L <= elapsed) it.timestamp else 0L
+            } ?: 0L)
+            fresh.forEach { totals.record(Source.WIFI, it.bssid) }
+            _snapshot.value = _snapshot.value.copy(wifi = fresh)
+            _history.value = ChannelHistory.append(_history.value, fresh)
+            _wifiStatus.value = if (fresh.isEmpty()) "Waiting for new Wi-Fi readings" else "${fresh.size} new readings"
             expire()
         } catch (e: Exception) {
             _wifiStatus.value = "Wi-Fi results unavailable"
@@ -331,8 +342,11 @@ class ScannerRepository(private val context: Context) {
         try {
             modem.refresh { readings, status ->
                 if (request == cellGeneration) {
-                    totals.cells(readings)
-                    _snapshot.value = _snapshot.value.copy(cell = readings)
+                    val now = System.currentTimeMillis()
+                    val start = now - (SystemClock.elapsedRealtime() - openedAt)
+                    val live = readings.filter { it.lastSeen >= start && MeasurementTime.recent(it.lastSeen, now, LiveWindow.CELL) }
+                    totals.cells(live)
+                    _snapshot.value = _snapshot.value.copy(cell = live)
                     _cellStatus.value = status
                 }
             }
@@ -350,18 +364,23 @@ class ScannerRepository(private val context: Context) {
     /** Publish at a bounded rate, including periods with no new callbacks. */
     fun expire() {
         val now = System.currentTimeMillis()
-        wifiCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
-        bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now) }
+        val before = _snapshot.value
+        val locationOff = context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false
+        val wifiOff = wifiReceiverRegistered && runCatching { wifiManager?.isWifiEnabled == false }.getOrDefault(false)
+        if (locationOff) bleCache.clear()
+        bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now, LiveWindow.BLE) }
         if (bleScanning) _bleStatus.value =
             if (context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false)
                 "Enable phone location for BLE results"
             else "Listening · ${bleCache.size} recent BLE readings"
-        _snapshot.value = _snapshot.value.copy(
-            wifi = wifiCache.values.sortedByDescending { it.rssi },
-            ble = bleCache.values.sortedByDescending { it.rssi },
-            cell = _snapshot.value.cell.filter { MeasurementTime.recent(it.lastSeen, now) },
-            drones = _snapshot.value.drones.filter { MeasurementTime.recent(it.lastSeen, now) }
-        )
+        val live = if (locationOff) ScanSnapshot() else LiveWindow.fresh(
+            before.copy(ble = bleCache.values.sortedByDescending { it.rssi }), now)
+        _snapshot.value = if (wifiOff) live.copy(wifi = emptyList()) else live
+        if (wifiReceiverRegistered) {
+            if (wifiOff) _wifiStatus.value = "Wi-Fi disabled"
+            else if (locationOff) _wifiStatus.value = "Turn on phone location for Wi-Fi scans"
+            else if (before.wifi.isNotEmpty() && live.wifi.isEmpty()) _wifiStatus.value = "Waiting for a fresh Android scan"
+        }
     }
 
     fun pause() {
@@ -372,7 +391,6 @@ class ScannerRepository(private val context: Context) {
         _wifiStatus.value = "Paused"
         _cellStatus.value = "Paused"
         _bleStatus.value = "Paused"
-        wifiCache.clear()
         bleCache.clear()
         _snapshot.value = ScanSnapshot()
     }

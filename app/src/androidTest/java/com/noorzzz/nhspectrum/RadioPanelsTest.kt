@@ -48,6 +48,7 @@ class RadioPanelsTest {
         graph.event(60_000,2,"DEAUTH",6,-54)
         var frame by mutableStateOf(graph.snapshot(60_000))
         ui.setContent { NHSpectrumTheme { Column { WaterfallChart(frame) } } }
+        ui.onNodeWithText("Channels").performClick()
         val plot = ui.onNodeWithContentDescription("Last minute, 1 deauth and 1 disassociation frames")
         plot.assertIsDisplayed()
         ui.onNodeWithText("CH 6 · -54 dBm",substring=true).assertExists()

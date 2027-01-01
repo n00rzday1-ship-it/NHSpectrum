@@ -51,13 +51,15 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x field
           sudo chown "$USER" /dev/kvm
       - name: Confirm boot and run the application tests
+        env:
+          MODEL_CHECK: ${{ matrix.api == 35 && contains(github.event.head_commit.message, '[model-check]') }}
         run: |
           set -eu
           adb start-server
           emulator="$ANDROID_HOME/emulator/emulator"
           "$emulator" -version
           "$emulator" -list-avds
-          "$emulator" -avd field -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu software -camera-back none -memory 2048 -cores 2 > emulator.log 2>&1 &
+          "$emulator" -avd field -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu software -camera-back none -memory 3072 -cores 2 > emulator.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 80); do
@@ -91,6 +93,25 @@ jobs:
           kill "$watcher" 2>/dev/null || true
           if test -s waterfall-check.png; then
             cp waterfall-check.png app/build/reports/androidTests/connected/
+          fi
+          # Opt-in, hash-pinned CPU inference check on a clean emulator only.
+          if [ "$MODEL_CHECK" = true ]; then
+            file="$RUNNER_TEMP/model.litertlm"
+            curl --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 -fsSL -o "$file" \
+              'https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm?download=true'
+            echo "2df6821ec12702dafd33915e7a1a1adc7c4b053f3672fd9555dfaf3a114c4139  $file" | sha256sum --check
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell run-as com.noorzzz.nhspectrum mkdir -p files
+            adb shell -T "run-as com.noorzzz.nhspectrum sh -c 'cat > files/model-test.bin'" < "$file"
+            adb shell run-as com.noorzzz.nhspectrum ls -l files/model-test.bin
+            timeout 240 adb shell am instrument -w -e fieldModel true -e class com.noorzzz.nhspectrum.GuideImportTest \
+              com.noorzzz.nhspectrum.test/androidx.test.runner.AndroidJUnitRunner | tee model-result.txt
+            grep -F 'OK (1 test)' model-result.txt || {
+              adb logcat -d -s AndroidRuntime:E TestRunner:E LiteRTLM:E | tail -n 90
+              exit 1
+            }
+            cp model-result.txt app/build/reports/androidTests/connected/
           fi
       - name: Collect emulator diagnostics
         if: always()

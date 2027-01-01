@@ -35,6 +35,7 @@ data class EspObservedDevice(
 
 class ScannerViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = ScannerRepository(application)
+    internal val fieldGuide = com.noorzzz.nhspectrum.app.GuideSession(application,viewModelScope)
     private val esp32 = Esp32Bridge(application)
     private val wardrive = WardriveRecorder(application)
     val wardriveState: StateFlow<WardriveSessionState> = wardrive.state
@@ -168,6 +169,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val nearby = android.os.Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_SCAN)
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
             !(config.wifi || (config.bluetooth && nearby) || config.cellular)) return
+        repo.begin()
         _running.value = true
         if (config.wifi) repo.registerWifiReceiver()
         scanJob = viewModelScope.launch {
