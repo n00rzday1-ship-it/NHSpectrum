@@ -172,8 +172,6 @@ private fun ScanSnapshot.readings() = buildList {
 fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit, spectrum: () -> Unit) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
-    val seen by vm.seen.collectAsStateWithLifecycle()
-    val logged by vm.logged.collectAsStateWithLifecycle()
     val config by vm.settings.collectAsStateWithLifecycle()
     val wifi by vm.wifiStatus.collectAsStateWithLifecycle()
     val ble by vm.bleStatus.collectAsStateWithLifecycle()
@@ -185,12 +183,20 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
     var locating by remember { mutableStateOf<String?>(null) }
     var showDetails by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    val all = remember(snapshot) { snapshot.readings() }
+    val all = remember(snapshot) {
+        // Give each active radio a place on the first page even during an LE surge.
+        val groups = snapshot.readings().groupBy { it.group }.values.toList()
+        buildList<Reading> {
+            for (i in 0 until (groups.maxOfOrNull { it.size } ?: 0)) {
+                groups.forEach { group -> group.getOrNull(i)?.let { add(it) } }
+            }
+        }
+    }
     val filtered = remember(all,filter) { all.filter { filter == -1 || it.group == filter } }
     val heading = if (goal != null) trueHeading(vm) else null
     val direction = guide?.let { g -> heading?.takeIf { g.distance > g.uncertainty }?.let { relativeBearing(g.bearing,it) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val plotSize = minOf(maxWidth - 24.dp, maxOf(maxHeight - 242.dp, 252.dp), 510.dp)
+        val plotSize = minOf(maxWidth - 24.dp, maxOf(maxHeight - 180.dp, 252.dp), 510.dp)
         val layout = remember(filtered, plotSize) {
             arrangeRings(filtered.map { strengthRadius(it.dbm, it.group == 2) }, plotSize.value / 2 - 21f)
         }
@@ -220,28 +226,17 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                                 Spacer(Modifier.width(4.dp))
                                 Text(name, fontSize = 10.sp, color = TextDim, letterSpacing = .4.sp)
                             }
-                            Text(logged[i].toString(), color = color, fontSize = if (logged[i].count >= 100000) 12.sp else 19.sp,
-                                fontWeight = FontWeight.Bold, lineHeight = 23.sp)
-                            Text("Seen ${seen[i]}", color = TextDim, fontSize = 11.sp, lineHeight = 14.sp)
-                            Text("Now ${all.count { it.group == i }}", fontSize = 11.sp, lineHeight = 14.sp, color = TextPrimary)
+                            Text(all.count { it.group == i }.toString(), color = color, fontSize = 21.sp,
+                                fontWeight = FontWeight.Bold, lineHeight = 25.sp)
                         }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (running) "LIVE OBSERVATIONS" else "RADAR PAUSED",
-                        fontSize = 12.sp, color = Accent, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (running) "Log total · Now is live" else "Use only where authorized", color = TextDim, fontSize = 11.sp)
-                }
-                ScanLogButton(vm)
+                ReadingAge(running, snapshot.wifi.maxOfOrNull { it.lastSeen }, config.wifi, Modifier.weight(1f))
                 ScanButton(vm, start)
             }
-            if (config.cellular && (filter == 2 || filter < 0) && snapshot.cell.isNotEmpty()) {
-                Text("CELL · ${snapshot.cell.servingLinks().size} serving · ${snapshot.cell.count { !it.signalOnly && !it.registered }} neighbors in Scan",
-                    color = CellColor, fontSize = 12.sp)
-                Text("Seen includes identified neighbors. Physical tower count is unknown.", color = TextDim, fontSize = 11.sp)
-            }
+            RadarWarnings(vm)
             if (filter == 2) {
                 CellSummary(snapshot.cell, config.cellular, running, cell, enableCell)
             }
@@ -298,8 +293,9 @@ fun RadarScreen(vm: ScannerViewModel, start: () -> Unit, enableCell: () -> Unit,
                 TextButton(enabled = current+1 < pages, onClick = { page = current + 1; picked = null }) { Text("Next") }
             }
             if (running && filtered.isEmpty()) Text("Waiting for fresh readings", color = Accent, fontSize = 13.sp)
-            Text("Live only  ·  Wi-Fi 12s  ·  BLE / RID 6s  ·  Cell 20s", color = TextPrimary, fontSize = 11.sp)
-            Text("Stronger signals sit nearer the center. Angles separate icons.",
+            Text("Max age · Wi-Fi ${LiveWindow.wifiDisplay(config.economy)/1000}s · BLE / RID 12s · Cell ${LiveWindow.cellDisplay(config.economy)/1000}s",
+                color = TextDim, fontSize = 11.sp)
+            Text("Stronger signals sit nearer the center. Angles only separate icons.",
                 fontSize = 12.sp, lineHeight = 16.sp, color = TextDim, modifier = Modifier.padding(vertical = 8.dp))
             if (config.wifi) {
                 val band = remember(snapshot.wifi) {
@@ -416,47 +412,76 @@ private fun trueHeading(vm: ScannerViewModel): Double? {
 
 /** Icons belong to one projected phone fix. They do not supply transmitter positions. */
 @Composable
-internal fun ReceiverIcons(vm: ScannerViewModel) {
+internal fun ReceiverIcons(vm: ScannerViewModel, fixTime: Long) {
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
-    val groups = remember(snapshot) {
-        snapshot.readings().groupingBy { it.group to it.icon }.eachCount().entries.sortedByDescending { it.value }
-    }
-    if (groups.isEmpty()) return
     val config by vm.settings.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
-    val bonded = snapshot.ble.filter { it.paired }
+    val bonded = snapshot.ble.filter { it.paired && kotlin.math.abs(fixTime-it.lastSeen) <= 5000 }
     val accessory = bonded.firstOrNull { it.id == selected }
     if (accessory != null) {
         AccessoryLocator(accessory, config.pairedAudio,
             { vm.configure(config.copy(pairedAudio = !config.pairedAudio)) }) { selected = null }
     }
     LaunchedEffect(accessory?.id) { if (accessory == null) selected = null }
-    Surface(shape = MaterialTheme.shapes.medium, color = Panel.copy(alpha = .96f)) {
-        Row(Modifier.widthIn(max = 245.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Here", color = TextPrimary, fontSize = 11.sp)
-            groups.forEach { (key, count) ->
-                val (source, kind) = key
-                val hint = kind.hintLabel()
-                var explain by remember(source,kind) { mutableStateOf(false) }
-                Box {
-                    Row(Modifier.clickable { explain = true }.heightIn(min = 34.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioGlyph(kind, colors[source], Modifier.size(18.dp))
-                        Text(" $count", color = colors[source], fontSize = 12.sp)
+    val groups = remember(snapshot,fixTime) {
+        snapshot.readings().filter { kotlin.math.abs(fixTime-it.seen) <= 5000 }.groupBy { it.group }
+    }
+    if (groups.isEmpty()) return
+    // A compact callout with leaders to one GPS fix. Slot offsets are screen
+    // units only, never coordinates, directions or RSSI-based distance guesses.
+    Box(Modifier.size(220.dp,106.dp), contentAlignment = Alignment.Center) {
+        groups.toSortedMap().entries.forEachIndexed { index, (source,rows) ->
+            key(source) {
+                val slot = index - (groups.size-1)/2f
+                val x = slot * 54f
+                val y = if (groups.size > 2 && kotlin.math.abs(slot) >= 1f) 12f else -28f
+                val tint = colors[source]
+                Canvas(Modifier.fillMaxSize()) {
+                    drawLine(Color(0xFF082125), Offset(center.x, size.height-24.dp.toPx()),
+                        Offset(center.x+x.dp.toPx(),center.y+y.dp.toPx()), 2.dp.toPx())
+                }
+                var open by remember { mutableStateOf(false) }
+                Box(Modifier.absoluteOffset(x.dp,y.dp)) {
+                    Surface(onClick = { open = true }, shape = CircleShape, color = Panel,
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = "${labels[source]} at phone · ${rows.size}" }) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            RadioGlyph(RadioIcon.values()[source], tint, Modifier.size(17.dp))
+                            Text(rows.size.toString(), color = tint, fontSize = 11.sp, lineHeight = 13.sp,
+                                fontWeight = FontWeight.Bold)
+                        }
                     }
-                    DropdownMenu(expanded = explain, onDismissRequest = { explain = false }) {
-                        Text(labels[source] + if (hint == "Unknown" || source > 1) "" else " · $hint hint",
-                            modifier = Modifier.padding(horizontal = 14.dp))
-                        Text("At your phone · position unknown", color = TextDim, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp))
-                        if (source == 1) bonded.filter { iconHint(it.name,bleIcon(it.serviceUuids)) == kind }.forEach { device ->
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        Column(Modifier.padding(horizontal = 14.dp,vertical = 6.dp)) {
+                            Text("${labels[source]} · ${rows.size} at your phone", color = tint)
+                            Text("Within 5 s of GPS · direction unknown", fontSize = 12.sp)
+                            rows.mapNotNull { it.dbm }.maxOrNull()?.let { Text("Peak $it dBm", fontSize = 12.sp) }
+                            if (source < 2) rows.groupingBy { it.icon }.eachCount().forEach { (kind,n) ->
+                                Text("${kind.hintLabel()} · $n", fontSize = 12.sp, color = TextDim)
+                            }
+                        }
+                        if (source == 1) bonded.forEach { device ->
                             DropdownMenuItem(text = { Text("My accessory · " + device.name.ifBlank { "Paired BLE" }) },
-                                onClick = { explain = false; selected = device.id })
+                                onClick = { open = false; selected = device.id })
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ReadingAge(active: Boolean, last: Long?, wifi: Boolean, modifier: Modifier) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active, last) {
+        while (active && last != null) { now = System.currentTimeMillis(); delay(1000) }
+    }
+    val seconds = last?.let { (now-it).coerceAtLeast(0) / 1000 }
+    Text(when {
+        !active -> "RADAR PAUSED"
+        !wifi -> "Wi-Fi off"
+        seconds == null -> "Waiting for Wi-Fi"
+        else -> "Wi-Fi · ${seconds}s ago"
+    }, color = if (seconds != null && seconds > 12) WarningColor else Accent,
+        modifier = modifier, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 }

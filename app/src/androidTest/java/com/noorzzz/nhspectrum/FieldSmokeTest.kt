@@ -25,7 +25,10 @@ class FieldSmokeTest {
         }
         ui.onNodeWithText("Allow access").assertIsDisplayed()
         ui.onNodeWithText("RADAR PAUSED").assertExists()
-        ui.onAllNodesWithText("Seen 0", useUnmergedTree = true).assertCountEquals(4)
+        ui.onAllNodesWithText("Seen 0", useUnmergedTree = true).assertCountEquals(0)
+        ui.onNodeWithText("Scan log").assertDoesNotExist()
+        ui.onNodeWithText("LIVE OBSERVATIONS").assertDoesNotExist()
+        ui.onAllNodesWithText("0", useUnmergedTree = true).assertCountEquals(4)
     }
 
     private fun tab(title: String) {
@@ -122,7 +125,8 @@ class FieldSmokeTest {
 
     @Test fun scanLogCanCancelClearAndReopenOnTheMap() {
         overview()
-        ui.onNodeWithText("Scan log").performClick()
+        tab("SETTINGS")
+        ui.onNodeWithText("Scan log").performScrollTo().performClick()
         ui.onNodeWithText("Export counts CSV").assertHasClickAction()
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
@@ -131,6 +135,7 @@ class FieldSmokeTest {
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithText("Clear scan log").performClick()
         ui.onNodeWithText("Pause and clear").performClick()
+        tab("RADAR")
         overview()
         tab("MAP")
         ui.onNodeWithText("Scan log").performScrollTo().performClick()
@@ -175,6 +180,7 @@ class FieldSmokeTest {
         tab("HARDWARE")
         ui.onNodeWithText("Deauth waterfall").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Read monitor status").assertIsNotEnabled()
+        ui.onNodeWithText("Wi-Fi & BLE activity").performScrollTo().assertIsDisplayed()
         tab("SETTINGS")
         ui.onNodeWithText("Cellular · phone permission").performScrollTo().assertIsOn().performClick()
         tab("RADAR")

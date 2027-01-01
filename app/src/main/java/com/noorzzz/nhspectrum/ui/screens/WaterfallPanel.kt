@@ -75,6 +75,8 @@ internal fun WaterfallPanel(vm: ScannerViewModel) {
             })
         }
     }
+    val radio by vm.radioHealth.collectAsStateWithLifecycle()
+    FieldPanel("Wi-Fi & BLE activity") { ActivityChart(radio) }
 }
 
 private val Deauth = Color(0xFFFF4558)

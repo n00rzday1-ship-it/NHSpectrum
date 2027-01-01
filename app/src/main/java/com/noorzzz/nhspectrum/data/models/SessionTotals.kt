@@ -60,3 +60,53 @@ internal fun countsCsv(now: ScanSnapshot, totals: List<SeenCount>, logged: List<
         append("$category,${counts[i]},${totals[i].count},${totals[i].capped},${logged[i].count},${logged[i].capped}\r\n")
     }
 }
+
+/** Log labels only last while the dialog is open. Never copy these into a route or an export. */
+internal class LogLabels {
+    private val mac = Mac.getInstance("HmacSHA256").apply {
+        init(SecretKeySpec(ByteArray(32).also { SecureRandom().nextBytes(it) }, "HmacSHA256"))
+    }
+    fun label(group: Int, id: String): String {
+        val bytes = mac.doFinal("$group/${id.lowercase()}".toByteArray())
+        return ByteBuffer.wrap(bytes).int.toUInt().toString(16).padStart(8, '0').uppercase()
+    }
+}
+
+internal data class LogLine(val label: String, val security: String)
+
+internal fun ScanSnapshot.logLines(group: Int, labels: LogLabels): List<LogLine> {
+    fun line(id: String, security: String) = LogLine(labels.label(group,id),security)
+    return when (group) {
+        0 -> wifi.map { line(it.bssid,it.security.ifBlank { "Unknown" }) }
+        1 -> ble.map { line(it.id, if (it.paired) "Paired here" else "Unknown") }
+        2 -> cell.filterNot { it.signalOnly }.map { line(it.id,"Unknown") }
+        3 -> drones.map { line(it.id,"Unverified") }
+        else -> emptyList()
+    }.sortedBy { it.label }
+}
+
+/** A fixed vocabulary prevents radio-supplied text or identifiers reaching a CSV. */
+internal fun ScanSnapshot.summaryCsv(): String = buildString {
+    append("source,category,count,peak_dbm\r\n")
+    fun row(source: String, category: String, levels: List<Int>) {
+        val peak = levels.filter { it in -160..-1 }.maxOrNull() ?: ""
+        append("$source,$category,${levels.size},$peak\r\n")
+    }
+    this@summaryCsv.wifi.groupBy {
+        val security = it.security.uppercase()
+        when {
+            "WPA3" in security && "WPA2" in security -> "mixed_wpa2_wpa3"
+            "WPA3" in security -> "wpa3"
+            "WPA2" in security -> "wpa2"
+            "OWE" in security -> "owe"
+            "WEP" in security || "WPA" in security -> "legacy"
+            security == "OPEN" -> "open"
+            else -> "other"
+        }
+    }.toSortedMap().forEach { (key,rows) -> row("wifi",key,rows.map { it.rssi }) }
+    row("ble","paired_here",ble.filter { it.paired }.map { it.rssi })
+    row("ble","other",ble.filterNot { it.paired }.map { it.rssi })
+    row("cell","serving",cell.servingLinks().map { it.powerDbm })
+    row("cell","neighbors",cell.filter { !it.signalOnly && !it.registered }.map { it.powerDbm })
+    row("rid","hints_in_ble",drones.map { it.rssi })
+}

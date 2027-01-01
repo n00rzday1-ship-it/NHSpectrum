@@ -89,6 +89,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var routeLines by remember { mutableStateOf(emptyList<Polyline>()) }
+    var liveTip by remember { mutableStateOf<Polyline?>(null) }
     val phonePixel = remember { mutableStateOf<IntOffset?>(null) }
     var firstRendered by remember { mutableLongStateOf(0) }
     var lastRenderedRouteTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
@@ -232,7 +233,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         try {
             if (fine) {
                 locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, context.mainLooper
+                    LocationManager.GPS_PROVIDER, 500L, 0f, locationListener, context.mainLooper
                 )
                 registered = true
                 if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
@@ -374,18 +375,33 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
         map.invalidate()
     }
 
-    LaunchedEffect(mapView, wardrive.fixes, visible, routeLines) {
+    // A translucent tip reaches the current phone fix between accepted points.
+    // It is never recorded as distance or exported, and disappears on signal loss.
+    val lastSaved = wardrive.fixes.lastOrNull()
+    LaunchedEffect(attachedMap, liveTip, lastSaved?.timestamp, lastFixTimestampMillis,
+        wardrive.isRecording, hasFix, visible) {
+        val map = attachedMap ?: return@LaunchedEffect
+        val tip = liveTip ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
-        val map = mapView ?: return@LaunchedEffect
         syncRouteOverlay(map, wardrive.fixes)
+        val last = lastSaved
+        val points = if (last != null && wardrive.isRecording && hasFix && accuracy <= 25f &&
+            lastFixTimestampMillis > last.timestamp) {
+            val a = GeoPoint(last.latitude,last.longitude)
+            val b = GeoPoint(latitude,longitude)
+            if (a.distanceToAsDouble(b) in 0.75..minOf(23.0,maxOf(3.5,maxOf(accuracy,last.accuracyMeters).toDouble())))
+                listOf(a,b) else emptyList()
+        } else emptyList()
+        tip.setPoints(points)
+        map.postInvalidateOnAnimation()
     }
 
-    LaunchedEffect(mapView, wardrive.fixes, visible, routeLines) {
+    LaunchedEffect(attachedMap, lastSaved?.timestamp, visible, routeLines) {
         val map = mapView ?: return@LaunchedEffect
         if (!visible) return@LaunchedEffect
         // Keep sample markers small and behind the line so dense records
         // never obscure the red trace or its starting point.
-        val window = wardrive.fixes.takeLast(80).filter { it.timestamp != firstRendered }
+        val window = wardrive.fixes.takeLast(80).filter { it.timestamp != wardrive.fixes.firstOrNull()?.timestamp }
         val retained = window.mapTo(mutableSetOf()) { it.timestamp }
         (observationMarkers.keys - retained).forEach { stamp ->
             observationMarkers.remove(stamp)?.let { map.overlays.remove(it) }
@@ -396,14 +412,23 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
             val marker = Marker(map).apply {
                 position = GeoPoint(fix.latitude, fix.longitude)
                 title = "Receiver sample · GPS ±${fix.accuracyMeters.toInt()} m"
-                snippet = "Wi-Fi ${counts.wifi} · BLE ${counts.ble} · cell ${counts.cell} (within 5 s)"
-                val pixels = (9 * context.resources.displayMetrics.density).toInt()
-                icon = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setSize(pixels, pixels)
-                    setColor(AndroidColor.argb(160, 30, 193, 220))
-                    setStroke(2, AndroidColor.WHITE)
+                fun reading(n: Int, peak: Int?) = n.toString() + (peak?.let { " ($it dBm)" } ?: "")
+                snippet = "Wi-Fi ${reading(counts.wifi, counts.wifiPeak)} · BLE ${reading(counts.ble, counts.blePeak)} · Cell ${reading(counts.cell, counts.cellPeak)} · RID ${counts.remoteIdHints ?: "—"} · within 5 s"
+                // Colored arcs show the radio types measured at this phone fix.
+                val d = context.resources.displayMetrics.density
+                val px = (18 * d).toInt()
+                val image = android.graphics.Bitmap.createBitmap(px,px,android.graphics.Bitmap.Config.ARGB_8888)
+                val draw = android.graphics.Canvas(image)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3*d }
+                val palette = intArrayOf(0xFF00BDD9.toInt(),0xFFFFA642.toInt(),0xFFA789FF.toInt(),0xFFFFD435.toInt())
+                val sources = listOf(counts.wifi,counts.ble,counts.cell,counts.remoteIdHints ?: 0)
+                    .mapIndexedNotNull { i,n -> if (n>0) palette[i] else null }
+                sources.forEachIndexed { i,tint ->
+                    paint.color = tint
+                    val sweep = 360f / sources.size
+                    draw.drawArc(2*d,2*d,px-2*d,px-2*d,-90f+i*sweep,sweep-3f,false,paint)
                 }
+                icon = android.graphics.drawable.BitmapDrawable(context.resources,image)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             observationMarkers[fix.timestamp] = marker
@@ -458,6 +483,8 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         }
                         routeLines = listOf(trace(AndroidColor.WHITE, 7f), trace(AndroidColor.rgb(230,12,45),4f))
                         overlays.addAll(routeLines)
+                        liveTip = trace(AndroidColor.argb(165,230,12,45),3f).also { overlays.add(it) }
+                        observationMarkers.clear()
                     }
                     mapView = map
                     map
@@ -483,7 +510,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
             }
         )
         if (visible) {
-            if (hasFix) PhoneOverlay(phonePixel, viewModel, running)
+            if (hasFix) PhoneOverlay(phonePixel, viewModel, running && accuracy <= 25f, lastFixTimestampMillis)
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 MapHud(gpsStatus, hasFix && accuracy <= 25f)
                 destination?.let { pin ->
@@ -520,7 +547,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                             }
                             else -> {
                                 mapView?.controller?.setZoom(18.5)
-                                mapView?.controller?.animateTo(GeoPoint(latitude, longitude))
+                                mapView?.controller?.setCenter(GeoPoint(latitude, longitude))
                             }
                         }
                     }
@@ -546,7 +573,7 @@ fun MapScreen(viewModel: ScannerViewModel, visible: Boolean, startScan: () -> Un
                         MapSignalTotals(viewModel)
                         val sample = wardrive.fixes.lastOrNull()?.counts
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Log total · serving cells live" else if (sample == null) "Waiting for a fresh route sample"
+                            Text(if (!running) "Survey paused · GPS only" else if (!wardrive.isRecording) "Icons show readings at your phone" else if (sample == null) "Waiting for a fresh route sample"
                                 else "Last fix · Wi-Fi ${sample.wifi} · BLE ${sample.ble}\nCell ${sample.cell} · RID ${sample.remoteIdHints ?: "—"}",
                                 fontSize = 11.sp, lineHeight = 15.sp, color = TextDim, modifier = Modifier.weight(1f))
                             ScanLogButton(viewModel)
@@ -697,17 +724,14 @@ private class DestinationMap(
 @Composable
 private fun MapSignalTotals(vm: ScannerViewModel) {
     val live by vm.snapshot.collectAsState()
-    val seen by vm.seen.collectAsState()
-    val logged by vm.logged.collectAsState()
     val counts = listOf(live.wifi.size, live.ble.size, live.cell.count { it.registered && !it.signalOnly }, live.drones.size)
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         val names = listOf("Wi-Fi", "BLE", "Cell", "RID hints")
         val colors = listOf(WifiColor, BleColor, CellColor, DroneColor)
         names.forEachIndexed { index, name ->
             Column(Modifier.weight(1f)) {
-                Text("$name ${logged[index]}", color = colors[index], fontSize = 12.sp,
+                Text("$name ${counts[index]}", color = colors[index], fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-                Text("Now ${counts[index]} · Seen ${seen[index]}", color = TextDim, fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
     }
@@ -715,7 +739,7 @@ private fun MapSignalTotals(vm: ScannerViewModel) {
 
 /** The tip is the phone fix. The attached icons move with that fix at every zoom. */
 @Composable
-internal fun PhoneOverlay(anchor: State<IntOffset?>, vm: ScannerViewModel, running: Boolean) {
+internal fun PhoneOverlay(anchor: State<IntOffset?>, vm: ScannerViewModel, running: Boolean, fixTime: Long) {
     if (anchor.value == null) return
     var measuredSize by remember { mutableStateOf(IntSize.Zero) }
     Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -723,39 +747,41 @@ internal fun PhoneOverlay(anchor: State<IntOffset?>, vm: ScannerViewModel, runni
             val tip = anchor.value ?: IntOffset(-10000,-10000)
             IntOffset(tip.x - measuredSize.width/2, tip.y - measuredSize.height)
         }, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (running) ReceiverIcons(vm)
-            Canvas(Modifier.size(38.dp,50.dp).semantics { contentDescription = "Phone GPS fix" }) {
-                val pin = Path().apply {
-                    moveTo(19f,49f)
-                    cubicTo(14f,36f,2f,31f,2f,18f)
-                    cubicTo(2f,-4f,36f,-4f,36f,18f)
-                    cubicTo(36f,31f,24f,36f,19f,49f)
-                    close()
-                }
-                val hand = Path().apply {
-                    moveTo(16f,21f)
-                    lineTo(11f,20f)
-                    lineTo(10f,17f)
-                    lineTo(12f,9f)
-                    quadraticTo(12f,7f,14f,7f)
-                    lineTo(22f,7f)
-                    quadraticTo(24f,7f,25f,10f)
-                    lineTo(28f,17f)
-                    quadraticTo(28f,20f,25f,19f)
-                    lineTo(22f,17f)
-                    lineTo(22f,28f)
-                    quadraticTo(20f,32f,18f,28f)
-                    lineTo(18f,19f)
-                    lineTo(16f,21f)
-                    close()
-                }
-                withTransform({ scale(size.width/38f,size.height/50f,Offset.Zero) }) {
-                    drawPath(pin,Color(0xFF40DB61))
-                    drawPath(pin,Color(0xFF052D21),style=Stroke(2f))
-                    drawPath(hand,Color.White)
-                    drawPath(hand,Color(0xFF132A2A),style=Stroke(1.35f))
-                    listOf(13.5f,16f).forEach { x ->
-                        drawLine(Color(0xFF132A2A),Offset(x,16f), Offset(x,20f),1f)
+            Box(contentAlignment = Alignment.BottomCenter) {
+                if (running) ReceiverIcons(vm,fixTime)
+                Canvas(Modifier.size(38.dp,50.dp).semantics { contentDescription = "Phone GPS fix" }) {
+                    val pin = Path().apply {
+                        moveTo(19f,49f)
+                        cubicTo(14f,36f,2f,31f,2f,18f)
+                        cubicTo(2f,-4f,36f,-4f,36f,18f)
+                        cubicTo(36f,31f,24f,36f,19f,49f)
+                        close()
+                    }
+                    val hand = Path().apply {
+                        moveTo(16f,21f)
+                        lineTo(11f,20f)
+                        lineTo(10f,17f)
+                        lineTo(12f,9f)
+                        quadraticTo(12f,7f,14f,7f)
+                        lineTo(22f,7f)
+                        quadraticTo(24f,7f,25f,10f)
+                        lineTo(28f,17f)
+                        quadraticTo(28f,20f,25f,19f)
+                        lineTo(22f,17f)
+                        lineTo(22f,28f)
+                        quadraticTo(20f,32f,18f,28f)
+                        lineTo(18f,19f)
+                        lineTo(16f,21f)
+                        close()
+                    }
+                    withTransform({ scale(size.width/38f,size.height/50f,Offset.Zero) }) {
+                        drawPath(pin,Color(0xFF40DB61))
+                        drawPath(pin,Color(0xFF052D21),style=Stroke(2f))
+                        drawPath(hand,Color.White)
+                        drawPath(hand,Color(0xFF132A2A),style=Stroke(1.35f))
+                        listOf(13.5f,16f).forEach { x ->
+                            drawLine(Color(0xFF132A2A),Offset(x,16f), Offset(x,20f),1f)
+                        }
                     }
                 }
             }

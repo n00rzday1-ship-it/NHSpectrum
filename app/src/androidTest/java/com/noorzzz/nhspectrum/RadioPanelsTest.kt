@@ -29,6 +29,23 @@ import org.junit.Test
 class RadioPanelsTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun phoneActivityShowsWarningsWithoutUsbAndAllowsInspectingGaps() {
+        val monitor = com.noorzzz.nhspectrum.data.models.ActivityMonitor()
+        monitor.wifi(60_000L, List(17) {
+            WifiSignal("w$it","Test $it","test$it",-44,2412,1,"2.4","WPA2")
+        })
+        val state = monitor.tick(60_000L)
+        ui.setContent {
+            NHSpectrumTheme { Column { com.noorzzz.nhspectrum.ui.screens.ActivityChart(state) } }
+        }
+        ui.onNodeWithText("This pattern alone",substring=true).assertIsDisplayed()
+        val chart = ui.onNodeWithContentDescription("Advertisement counts by received strength and time")
+        chart.performTouchInput { click(center) }
+        ui.onNodeWithText("No samples in this row.").assertExists()
+        chart.performTouchInput { click(Offset(width/4f,2f)) }
+        ui.onNodeWithText("peak -44 dBm",substring=true).assertExists()
+    }
+
     @Test fun simFreeNeighborIsVisibleWithoutPhonePermission() {
         val reading = ModemPolicy.reading("GSM","","",null,false,-85,"RSSI",1000,1000,cid=7)!!
         ui.setContent {

@@ -42,6 +42,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     val bleStatus: StateFlow<String> = repo.bleStatus
 
     val snapshot = repo.snapshot
+    internal val radioHealth = repo.health
     internal val seen = repo.seen
     private val countLog = com.noorzzz.nhspectrum.data.repo.CountLog(
         application.getSharedPreferences("scan_counts", android.content.Context.MODE_PRIVATE))
@@ -118,7 +119,8 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private var previousStatus: String? = null
 
     init {
-        viewModelScope.launch { seen.collect { countLog.update(it) } }
+        // Batch rapid advertisement counts instead of writing preferences for every callback.
+        viewModelScope.launch { seen.collect { delay(500L); countLog.update(seen.value) } }
         viewModelScope.launch {
             esp32.isConnected.collect { connected ->
                 if (!connected) {
@@ -169,11 +171,11 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         val nearby = android.os.Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_SCAN)
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
             !(config.wifi || (config.bluetooth && nearby) || config.cellular)) return
-        repo.begin()
+        repo.begin(config.economy)
         _running.value = true
         if (config.wifi) repo.registerWifiReceiver()
         scanJob = viewModelScope.launch {
-            val period = if (config.economy) 60 else 30
+            val period = LiveWindow.period(config.economy)
             while (isActive) {
                 if (config.wifi) repo.startWifiScan()
                 if (config.bluetooth) repo.startBleScan()
@@ -199,6 +201,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         scanJob = null
         _running.value = false
         repo.pause()
+        countLog.update(seen.value)
     }
 
     fun background() {
@@ -238,7 +241,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         latitude: Double, longitude: Double, accuracyMeters: Float, timestamp: Long,
         speedMetersPerSecond: Float? = null, speedAccuracyMetersPerSecond: Float? = null
     ) {
-        if (wardrive.state.value.isRecording && MeasurementTime.recent(timestamp, System.currentTimeMillis(), 10_000))
+        if (!MeasurementTime.recent(timestamp, System.currentTimeMillis(), 10_000)) return
+        if (running.value) repo.receiverMoved(Waypoint(latitude, longitude), accuracyMeters, timestamp)
+        if (wardrive.state.value.isRecording)
             wardrive.updateFix(latitude, longitude, accuracyMeters, timestamp, speedMetersPerSecond,
                 speedAccuracyMetersPerSecond, countsAt(timestamp))
     }

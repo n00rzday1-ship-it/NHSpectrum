@@ -60,11 +60,13 @@ internal class GuideSession(private val context: Context, private val scope: Cor
     fun ask(raw: String, scans: String, ready: Boolean) {
         val question = raw.trim().take(300)
         if (question.isEmpty() || state.value.busy) return
-        val guide = GuideAnswers.builtIn(question,scans,ready)
+        val previous = state.value.messages.lastOrNull()?.question
+        val prompt = GuideAnswers.contextual(question, previous)
+        val guide = GuideAnswers.builtIn(prompt,scans,ready)
         val reply = GuideReply(question, guide)
         state.update { it.copy(messages=(it.messages + reply).takeLast(20), draft="",info="") }
-        if (state.value.enabled && state.value.installed) run("Generating on this phone…") {
-            val explanation = LocalGuide.explain(context, question, guide)
+        if (guide == null && state.value.enabled && state.value.installed) run("Generating on this phone…") {
+            val explanation = LocalGuide.explain(context, prompt, null)
             state.update { it.copy(messages=it.messages.dropLast(1) + reply.copy(ai=explanation)) }
             ""
         }

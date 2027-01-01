@@ -67,7 +67,7 @@ fun GuideScreen(vm: ScannerViewModel) {
                     }
                 }
                 Text("Choose a trusted .litertlm text model up to 3 GiB. A test reply enables it across tabs and restarts.")
-                Text("Only the question and any guide answer go to the model on this phone. No cloud service.")
+                Text("Built-in replies work offline. For other questions the text goes to the model on this phone. No automatic scanning or cloud service.")
                 TextButton(enabled = !route.isRecording, onClick = {
                     try { browser.openUri(GuideFile.LINK) }
                     catch (_: RuntimeException) {
@@ -91,13 +91,16 @@ fun GuideScreen(vm: ScannerViewModel) {
                 FieldPanel(if (ui.enabled) "Ask on this phone" else "Field guide") {
                     Text(if (ui.enabled) "Ask about a reading or try a general question. Check important answers."
                          else "Tap a topic or ask a question. Enable a local model for general questions.", color = TextDim)
-                    Text("Try “What is RSSI?” or “What is an APK?”", color = Accent, fontSize = 14.sp)
+                    Text("Try “Who invented Bluetooth?” or “How can I improve my Wi-Fi?”", color = Accent, fontSize = 14.sp)
                 }
             }
             items(messages.size) { index ->
                 val entry = messages[index]
                 FieldPanel(entry.question) {
-                    entry.guide?.let { Text(it, color = TextPrimary) }
+                    entry.guide?.let {
+                        Text("Offline guide", color = Accent, fontSize = 12.sp)
+                        Text(it, color = TextPrimary)
+                    }
                     entry.ai?.let {
                         Text("On-device AI · verify before use", color = Accent, fontSize = 12.sp)
                         Text(it, color = TextPrimary)
@@ -110,7 +113,7 @@ fun GuideScreen(vm: ScannerViewModel) {
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Scan status","GPS","USB","Waterfall","Radar","Spectrum","Security","RSSI","What is AI?","What is an APK?").forEach {
+            listOf("Scan status","Wi-Fi stability","Bluetooth","GPS","USB","Waterfall","Radar","Spectrum","Security","Phishing","MFA","RSSI","What is AI?","What is an APK?").forEach {
                 AssistChip(enabled = !ui.busy, onClick = { ask(it) }, label = { Text(it) })
             }
         }

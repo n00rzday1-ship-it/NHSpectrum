@@ -105,7 +105,7 @@ object LocalGuide {
             if (!path.isFile) throw GuideProblem("Choose a local text model first.")
             validate(path)
             val prompt = buildString {
-                appendLine("Answer the question briefly in plain language. Say if unsure. You cannot access or operate devices or determine their locations.")
+                appendLine("Answer the question directly in simple, friendly language. Use a short example when useful. Say when you are unsure.")
                 reference?.let { appendLine("NHSpectrum guide: $it") }
                 append("Question: $question")
             }

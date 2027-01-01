@@ -59,6 +59,12 @@ internal object WardriveRouteFilter {
             !currentAccuracyMeters.isFinite() || currentAccuracyMeters <= 0f
         ) return false
         val combinedAccuracy = maxOf(previousAccuracyMeters, currentAccuracyMeters).toDouble()
+        // Save a short step only if speed clears the reported uncertainty and
+        // both fixes are precise. Fall back to the wider jitter gate otherwise.
+        if (combinedAccuracy <= 6 && speedMetersPerSecond != null && speedMetersPerSecond.isFinite() &&
+            speedAccuracyMetersPerSecond != null && speedAccuracyMetersPerSecond in 0f..0.6f &&
+            speedMetersPerSecond - speedAccuracyMetersPerSecond >= .55f &&
+            distanceMeters >= maxOf(1.0, combinedAccuracy * .32)) return true
         val movementThreshold = maxOf(MIN_STEP_METERS, combinedAccuracy * ACCURACY_FACTOR)
         val speedIsTrustworthy = speedMetersPerSecond != null &&
             speedMetersPerSecond.isFinite() && speedMetersPerSecond >= MIN_TRUSTED_SPEED_MPS &&

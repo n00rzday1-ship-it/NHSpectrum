@@ -26,6 +26,12 @@ class GuideImportTest {
             initial.enable(true)
             val restored = GuideSession(context,this)
             assertTrue(restored.ui.value.enabled)
+            restored.ask("what is blutooth and who created this?", "Private status", false)
+            restored.ask("full form wifi", "Private status", false)
+            assertFalse(restored.ui.value.busy)
+            assertTrue(restored.ui.value.messages.first().guide.orEmpty().contains("Ericsson"))
+            assertTrue(restored.ui.value.messages.last().guide.orEmpty().contains("no official full form"))
+            assertTrue(restored.ui.value.messages.all { it.ai == null })
             restored.enable(false)
             assertFalse(GuideSession(context,this).ui.value.enabled)
         }

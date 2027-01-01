@@ -52,7 +52,29 @@ class ScannerRepository(private val context: Context) {
     val snapshot: StateFlow<ScanSnapshot> = _snapshot.asStateFlow()
 
     private var openedAt = 0L
-    fun begin() {
+    private val monitor = ActivityMonitor()
+    private val _health = MutableStateFlow(RadioHealth())
+    internal val health = _health.asStateFlow()
+    private var economy = false
+    private var anchor: Waypoint? = null
+    private var since = 0L
+
+    // Use only the GPS stream the user already opened. A single receiver anchor,
+    // never per-device positions. Discard old display rows after substantial movement.
+    fun receiverMoved(point: Waypoint, accuracy: Float, time: Long) {
+        if (accuracy !in 0.01f..25f || time <= since) return
+        val from = anchor
+        if (from == null) anchor = point
+        else if (guide(from,point,accuracy).distance > 80) {
+            anchor = point
+            since = time
+            monitor.clear()
+            expire()
+        }
+    }
+
+    fun begin(lowPower: Boolean) {
+        economy = lowPower
         openedAt = SystemClock.elapsedRealtime()
         lastWifiUs = maxOf(lastWifiUs, openedAt * 1000L)
     }
@@ -67,6 +89,7 @@ class ScannerRepository(private val context: Context) {
         bluetoothPower = on
         if (on) startBleScan() else {
             stopBleScan()
+            monitor.resetBle()
             bleCache.clear()
             _snapshot.value = _snapshot.value.copy(ble = emptyList(), drones = emptyList())
             _bleStatus.value = "Bluetooth is off"
@@ -162,6 +185,7 @@ class ScannerRepository(private val context: Context) {
                     connectable = result.isConnectable
                 )
 
+                if (exposedAddress != null) monitor.advertisement(measuredAt, bleCache.getValue(address))
                 totals.record(Source.BLE, exposedAddress)
                 // OpenDroneID BLE advertisements: service UUID 0xFFFA, app code 0x0D.
                 RemoteFrame.category(record?.getServiceData(ridUuid))?.let { category ->
@@ -187,6 +211,9 @@ class ScannerRepository(private val context: Context) {
             if (activeBle !== this) return
             activeBle = null
             bleScanning = false
+            monitor.resetBle()
+            bleCache.clear()
+            _snapshot.value = _snapshot.value.copy(ble = emptyList(), drones = emptyList())
             if (extended && errorCode == ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED) {
                 legacyOnly = true
                 startBleScan()
@@ -235,8 +262,8 @@ class ScannerRepository(private val context: Context) {
             if (!wifiReceiverRegistered || intent?.action != WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) return
             if (intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)) readWifiScanResults()
             else {
-                _snapshot.value = _snapshot.value.copy(wifi = emptyList())
                 _wifiStatus.value = "No update · waiting for a new scan"
+                expire()
             }
         }
     }
@@ -325,6 +352,12 @@ class ScannerRepository(private val context: Context) {
             lastWifiUs = maxOf(lastWifiUs, results.maxOfOrNull {
                 if (it.timestamp / 1000L <= elapsed) it.timestamp else 0L
             } ?: 0L)
+            if (!LiveWindow.replaceWifi(true, results.isEmpty(), fresh.size)) {
+                _wifiStatus.value = "Cached results · waiting for a new scan"
+                expire()
+                return
+            }
+            monitor.wifi(elapsed, fresh)
             fresh.forEach { totals.record(Source.WIFI, it.bssid) }
             _snapshot.value = _snapshot.value.copy(wifi = fresh)
             _history.value = ChannelHistory.append(_history.value, fresh)
@@ -344,7 +377,7 @@ class ScannerRepository(private val context: Context) {
                 if (request == cellGeneration) {
                     val now = System.currentTimeMillis()
                     val start = now - (SystemClock.elapsedRealtime() - openedAt)
-                    val live = readings.filter { it.lastSeen >= start && MeasurementTime.recent(it.lastSeen, now, LiveWindow.CELL) }
+                    val live = readings.filter { it.lastSeen >= maxOf(start,since) && MeasurementTime.recent(it.lastSeen, now, LiveWindow.CELL) }
                     totals.cells(live)
                     _snapshot.value = _snapshot.value.copy(cell = live)
                     _cellStatus.value = status
@@ -367,13 +400,15 @@ class ScannerRepository(private val context: Context) {
         val before = _snapshot.value
         val locationOff = context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == false
         val wifiOff = wifiReceiverRegistered && runCatching { wifiManager?.isWifiEnabled == false }.getOrDefault(false)
-        if (locationOff) bleCache.clear()
-        bleCache.entries.removeIf { !MeasurementTime.recent(it.value.lastSeen, now, LiveWindow.BLE) }
+        if (locationOff) { bleCache.clear(); monitor.clear() }
+        else if (wifiOff) monitor.resetWifi()
+        _health.value = monitor.tick(SystemClock.elapsedRealtime())
+        bleCache.entries.removeIf { it.value.lastSeen < since || !MeasurementTime.recent(it.value.lastSeen, now, LiveWindow.BLE_DISPLAY) }
         if (bleScanning) _bleStatus.value =
             if (locationOff) "Enable phone location for BLE results"
             else "Listening · ${bleCache.size} recent BLE readings"
-        val live = if (locationOff) ScanSnapshot() else LiveWindow.fresh(
-            before.copy(ble = bleCache.values.sortedByDescending { it.rssi }), now)
+        val live = if (locationOff) ScanSnapshot() else LiveWindow.display(
+            before.copy(ble = bleCache.values.sortedByDescending { it.rssi }), now, economy, since)
         _snapshot.value = if (wifiOff) live.copy(wifi = emptyList()) else live
         if (wifiReceiverRegistered) {
             if (wifiOff) _wifiStatus.value = "Wi-Fi disabled"
@@ -387,6 +422,10 @@ class ScannerRepository(private val context: Context) {
         unregisterWifiReceiver()
         stopBleScan()
         bluetoothPower = null
+        monitor.clear()
+        _health.value = RadioHealth()
+        since = 0L
+        anchor = null
         _wifiStatus.value = "Paused"
         _cellStatus.value = "Paused"
         _bleStatus.value = "Paused"
