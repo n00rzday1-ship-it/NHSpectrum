@@ -6,7 +6,9 @@ Android 10+ radio diagnostics for authorized environments. Scanning runs while t
 
 **[Download NHSpectrum V.0.13](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/download/v0.13/NHSpectrum-0.13-debug.apk)** · [Latest APK and checksums](https://github.com/n00rzday1-ship-it/NHSpectrum/releases/latest) · [All releases](https://github.com/n00rzday1-ship-it/NHSpectrum/releases)
 
-This debug-signed preview is for test devices. If Android reports a signing conflict, export your saved route before uninstalling an earlier build. Uninstalling clears local app data.
+**Installing over the GitHub 0.12 test build** — The 0.12 and 0.13 APKs have different debug signing certificates. Export any saved route from **Map** before uninstalling 0.12. Uninstalling removes local app data. Install 0.13 and grant the required permissions again. A working HUNTWARE 1.0.1 board can stay on its current firmware.
+
+This debug-signed preview is for test devices. Future in-place updates require a consistent [Android signing identity](https://developer.android.com/studio/publish/app-signing).
 
 **Upcoming work** includes checks on SIM-free devices and dual-SIM handsets from different carriers, listening tests with paired accessories and a comparison between ESP32 event counts and the live chart. See the [release checklist](docs/FIELD_REVIEW.md#verification-and-remaining-work) for details.
 
