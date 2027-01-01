@@ -22,6 +22,15 @@ The project keeps JDK 17, Gradle 8.9, AGP 8.7.2, Kotlin 2.2.10, Compose BOM 2024
 
 The legacy path-loss estimator and heuristic classes remain isolated test subjects. The interface does not use them to claim range or an attack. Public Wi-Fi requests still use Android's deprecated, throttled scan request API. Android and vendor policy control delivery. A successful request alone cannot establish a fresh result.
 
+## Android 0.15
+
+- The Radar display window is independent of measurement acceptance, GPS pairing and audio expiry. Test delayed broadcasts, a repeated Android result, a fresh smaller batch, a valid empty sweep and a screen-off interval. A pause must clear the visible data and all active warnings. Saved counts survive a pause.
+- Phone activity uses separate Wi-Fi batches and eight-second BLE windows, capped at 512 unpaired addresses per BLE window. The in-memory chart holds 120 seconds of grouped counts. It excludes unknown or masked addresses. Keep an eye on legitimate repeated names in mesh networks and crowded venues. Verify that a repeated address contributes only once per window.
+- A red notice can indicate at least 12 IDs with one strong name, 15 distinct strong names close to the peak or 32 tightly grouped strong signals. Two consecutive measured declines in both count and peak level relative to three earlier samples can flag interference. No samples means no new evidence. A connected companion contributes a separate Radar warning at five received deauth frames across the latest three one-second bins. These thresholds need field calibration. They cannot prove intent.
+- Confirm that the temporary log labels change when the dialog closes. Compare counts and the grouped security CSV with the same local sample. Verify that no raw names, IDs or GPS coordinates enter either CSV.
+- Check a stationary phone, short walk, interrupted GPS and tab change. Distinguish the translucent tip from the solid saved line. Compare recorded distance and line delay on actual handsets. Changing the requested GPS interval cannot guarantee a higher fix rate.
+- Ask the two Bluetooth spelling variants, the Wi-Fi full-form and stability questions and a defensive security question. Enable the local model, check known questions still return one answer, then ask an unrelated question. Evaluate fluency and correctness separately on real phones.
+
 ## Android 0.14
 
 - Keep scan results separate from session totals. Replay a batch with a missing access point and let the clock advance without more callbacks. Confirm that the UI removes expired rows and keeps the distinct counts. Repeat across pause and resume. On a physical phone, check how long Android leaves gaps between scans.
