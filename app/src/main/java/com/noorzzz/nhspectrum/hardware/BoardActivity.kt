@@ -45,7 +45,9 @@ internal class BoardActivity {
                 val ch = integer(msg.opt("wifi_channel"))?.takeIf { it in 1..13 }?.toInt() ?: return
                 val next = msg.optString("phase")
                 val active = msg.optString("wifi_scan_state") == "MONITOR"
+                if (msg.optString("wifi_scan_state") !in setOf("STOPPED","MONITOR")) return
                 if (next !in setOf("STOPPED","WIFI","BLE") || active != (next != "STOPPED")) return
+                if (next=="BLE" && msg.opt("ble_ready") != true) return
                 if (!active || ch != channel || now-status !in 0..12000) rows.clear()
                 phase = next
                 ble = msg.opt("ble_ready") == true

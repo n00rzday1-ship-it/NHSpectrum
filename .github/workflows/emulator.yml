@@ -123,6 +123,13 @@ jobs:
           fi
           if [ "$ROUTE_CHECK" = true ]; then
             app=com.noorzzz.nhspectrum
+            # A fast Gradle uninstall can race the background screenshot copy.
+            if ! test -s app/build/reports/androidTests/connected/activity-check.png; then
+              timeout 90 adb shell am instrument -w -e class "$app.RadioPanelsTest#combinedActivityRendersSeparateReceiverLanesAndOneWarning" \
+                "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee activity-result.txt
+              grep -F 'OK (1 test)' activity-result.txt
+              adb exec-out run-as "$app" cat files/activity-check.png > app/build/reports/androidTests/connected/activity-check.png
+            fi
             adb shell pm grant "$app" android.permission.ACCESS_COARSE_LOCATION
             adb shell pm grant "$app" android.permission.ACCESS_FINE_LOCATION
             adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS

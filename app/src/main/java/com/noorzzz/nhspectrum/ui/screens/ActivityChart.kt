@@ -30,9 +30,14 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun combinedActivity(vm: ScannerViewModel): RadioHealth {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val state by produceState(RadioHealth(),vm,lifecycle) {
-        while (lifecycle == Lifecycle.State.RESUMED) {
-            value = vm.radioHealth()
+    var state by remember(vm) { mutableStateOf(RadioHealth()) }
+    LaunchedEffect(vm,lifecycle) {
+        if (lifecycle != Lifecycle.State.RESUMED) {
+            state = RadioHealth()
+            return@LaunchedEffect
+        }
+        while (true) {
+            state = vm.radioHealth()
             delay(500L)
         }
     }
@@ -43,10 +48,12 @@ internal fun combinedActivity(vm: ScannerViewModel): RadioHealth {
 internal fun RadarWarnings(vm: ScannerViewModel) {
     val radio = combinedActivity(vm)
     val ready by vm.espReady.collectAsStateWithLifecycle()
-    var burst by remember(ready) { mutableIntStateOf(0) }
-    LaunchedEffect(ready) {
-        while (ready) {
-            burst = vm.managementWindow().deauthByAge.take(3).sum()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    var burst by remember(ready,lifecycle) { mutableIntStateOf(0) }
+    LaunchedEffect(ready,lifecycle) {
+        while (ready && lifecycle == Lifecycle.State.RESUMED) {
+            val frame = vm.managementWindow()
+            burst = if (frame.monitoring == true) frame.deauthByAge.take(3).sum() else 0
             delay(750L)
         }
     }
